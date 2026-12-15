@@ -19,7 +19,7 @@ func input(p:Vector2,kind:int,idx:=0):
 		event=InputEventScreenTouch.new()
 		event.pressed=kind==0
 	event.index=idx
-	event.position=p+menu.position
+	event.position=menu.transform*p
 	menu._input(event)
 
 func run():
@@ -45,7 +45,7 @@ func run():
 	input(Vector2(240,580),2,1)
 	input(Vector2(85,410),2)
 	for tick in 3: menu.arena.step(1.0/60)
-	check(menu.scene=="play" and menu.arena.player.is_equal_approx(Vector2(270,192)),"drag relative and ignore other fingers")
+	check(menu.scene=="play" and menu.arena.player.is_equal_approx(Vector2(255,268)),"relative drag mounts the station and ignores other fingers")
 	check(menu.arena.buffs.has(24),"station activates while moving")
 	menu.act("pause")
 	menu.act("settings")
@@ -98,15 +98,45 @@ func run():
 	menu.arena.step(.01667)
 	check(menu.scene=="end" and menu.data==before,"preview cannot unlock future levels")
 	menu.home()
+	menu.act("patterns")
+	menu.act("more")
+	menu.act("pattern17")
+	check(menu.arena.practice_pattern==17 and menu.scene=="ready","pattern trial")
+	for i in 3:menu.act("trial_rhythm")
+	menu.act("trial_density")
+	check(menu.arena.emitter.rhythm==3 and menu.arena.emitter.density==2,"cycle both pattern controls")
+	menu.act("next_pattern")
+	check(menu.arena.practice_pattern==18 and menu.arena.emitter.rhythm==3,"trial pace carries over")
+	menu.act("book_return")
+	check(menu.panel==3 and menu.detail==1,"return to pattern page")
+	menu.act("more")
+	menu.act("phrase2")
+	menu.change("play")
+	for tick in 204:menu.arena.step(1./60.)
+	check(menu.arena.emitter.last_word=="CHARLES","phrase launches from real source")
+	menu.act("pause")
+	menu.act("again")
+	check(menu.arena.emitter.density==2 and menu.start_snapshot.phrase==2,"retry exact variant")
+	menu.act("next_pattern")
+	check(menu.start_snapshot.phrase==3,"next letter pair")
+	menu.act("book_return")
+	check(menu.panel==3 and menu.detail==2 and menu.data==before,"no progress for letter practice")
 	menu.act("items")
 	for i in 5:menu.act("more")
 	check(menu.detail==5,"sixth item page")
 	menu.act("try35")
 	menu.act("next_item")
+	check(menu.arena.practice_item==36,"reach the new paper tools")
+	menu.act("book_return")
+	check(menu.detail==6,"return to the new tool page")
+	menu.act("more")
+	check(menu.detail==7,"eighth page")
+	menu.act("try47")
+	menu.act("next_item")
 	check(menu.practice and menu.arena.practice_item==0,"cycle trial without leaving the practice room")
 	menu.act("book_return")
 	check(not menu.practice and menu.panel==1 and menu.detail==0,"return to item page")
-	for id in 36:
+	for id in 48:
 		menu.act("try"+str(id))
 		var a=menu.arena
 		check(menu.practice and a.practice_item==id,"item trial %d"%id)
@@ -116,5 +146,5 @@ func run():
 	check(menu.data==before,"trial does not earn coins")
 	menu.queue_free()
 	await process_frame
-	print("UI: play, controls, retry, unlock, practice and 36 items. %d errors."%failures)
+	print("UI: play, controls, retry, unlock, practice and 48 items. %d errors."%failures)
 	quit(1 if failures else 0)

@@ -3,6 +3,7 @@ extends "res://game/art.gd"
 ## only in flight, including when the application loses and regains foreground.
 const Arena = preload("res://game/arena.gd")
 const Layout = preload("res://game/layout.gd")
+const Patterns=preload("res://game/pattern_book.gd")
 const Stages = preload("res://game/stages.gd")
 const Badges=preload("res://game/badges.gd")
 var album=preload("res://game/album.gd").new()
@@ -21,11 +22,14 @@ var audio=Audio.new()
 var arena
 var field=Control.new()
 var safe_area_cd=0.0
+var paper_safe=Rect2()
 var scene="home"
 var seconds=0.0
 var age=0.0
 var selected=0
 var start_snapshot={}
+var trial_rhythm:=0
+var trial_density:=1
 var results={}
 var buttons=[]
 var finger=-2
@@ -97,7 +101,8 @@ func _fit():
 	_place_canvas(safe)
 
 func _place_canvas(safe:Rect2):
-	var placement=Layout.fit(safe)
+	paper_safe=safe
+	var placement=Layout.fit(safe,scene in ["ready","play","impact"])
 	if transform.is_equal_approx(placement):return
 	# Do not mix points from opposite sides of a rotation in one stroke.
 	if arena:arena.cancel_drag()
@@ -112,14 +117,17 @@ func change(next:String):
 	pressed=""
 	buttons.clear()
 	scene=next
+	if paper_safe.has_area():_place_canvas(paper_safe)
 	# With expand stretching a fractional viewport unit rounds to the next row.
 	# A same-device screenshot should sample each pixel once on the way back.
 	texture_filter=TEXTURE_FILTER_NEAREST if next=="photo" else TEXTURE_FILTER_PARENT_NODE
 	age=0.0
 	if scene=="home":_next_face()
-	if scene in ["ready","play"]:
+	if scene=="pause" or (from_pause and scene=="settings") or (scene=="ready" and arena.elapsed>0):
+		audio.music("pause")
+	elif scene in ["ready","play"]:
 		audio.music("boss" if arena.boss else "run")
-	elif scene in ["impact","end","pause"] or from_pause: audio.music("off")
+	elif scene in ["impact","end"]: audio.music("off")
 	else: audio.music("menu")
 	if arena: arena.visible=scene in ["ready","play","impact"]
 	for node in boss_preview: node.queue_free()
@@ -165,7 +173,11 @@ func select_current():
 	chapter=(selected_level-1)/15
 
 func play(at:int,snapshot:Dictionary={}):
-	practice=snapshot.has("practice_item") or snapshot.has("practice_boss")
+	practice=snapshot.has("practice_item") or snapshot.has("practice_boss") or snapshot.has("practice_pattern")
+	if snapshot.has("practice_pattern"):
+		snapshot=snapshot.duplicate()
+		snapshot.get_or_add("rhythm",trial_rhythm)
+		snapshot.get_or_add("density",trial_density)
 	if arena: arena.queue_free()
 	arena=Arena.new()
 	field.add_child(arena)
@@ -255,7 +267,11 @@ func _process(dt):
 func _physics_process(dt):
 	if scene!="play" or preview:return
 	var axis=Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	if axis.length()>0: arena.target=(arena.player+axis*9).clamp(Vector2(9,7),Vector2(391,610))
+	if axis.length()>0:
+		if arena.buffs.has(24):
+			arena.tricks.aim_stick=Vector2.ZERO
+			arena.tricks.steer(axis*12)
+		else:arena.target=(arena.player+axis*9).clamp(Vector2(9,7),Vector2(391,610))
 	var fought=arena.boss!=null
 	arena.step(dt)
 	if scene=="play" and fought!=(arena.boss!=null):audio.music("boss" if arena.boss else "run")
@@ -313,7 +329,7 @@ func _input(e):
 				var forward=p.x<down_point.x
 				if scene=="award":act("newer" if forward else "older")
 				elif scene in ["album","photo"]:act("next_pic" if forward else "prev_pic")
-				elif (forward and detail<(5 if panel==1 else 4)) or (not forward and detail>0):act("more" if forward else "prev")
+				elif (forward and detail<(_last_page())) or (not forward and detail>0):act("more" if forward else "prev")
 			elif cmd!="" and cmd==_at(p) and down_point.distance_to(p)<28:
 				act(cmd)
 		elif scene=="play" and pressed=="":
@@ -331,12 +347,29 @@ func act(cmd:String):
 	match cmd:
 		"back":back()
 		"book_return":
-			detail=arena.practice_item/6
-			panel=1
+			if arena.practice_pattern>=0:
+				detail=2 if start_snapshot.has("phrase") else arena.practice_pattern/10
+				panel=3
+			else:
+				detail=arena.practice_item/6
+				panel=1
 			arena.queue_free()
 			arena=null
 			practice=false
 			change("book")
+		"trial_rhythm","trial_density":
+			if scene!="ready" or arena.practice_pattern<0 or arena.elapsed>0:return
+			if cmd=="trial_rhythm":
+				trial_rhythm=(arena.emitter.rhythm+1)%Patterns.E.Rhythm.LABELS.size()
+				arena.emitter.rhythm=trial_rhythm
+				start_snapshot.rhythm=trial_rhythm
+			else:
+				trial_density=(arena.emitter.density+1)%Patterns.E.Rhythm.SPACING.size()
+				arena.emitter.density=trial_density
+				start_snapshot.density=trial_density
+		"next_pattern":
+			if start_snapshot.has("phrase"):act("phrase"+str((start_snapshot.phrase+1)%Patterns.Words.PHRASES.size()))
+			else:play(0,{"practice_pattern":(arena.practice_pattern+1)%Patterns.E.TITLES.size()})
 		"next_item":
 			play(0,{"practice_item":(arena.practice_item+1)%Arena.ITEMS.size()})
 		"home":home()
@@ -359,8 +392,8 @@ func act(cmd:String):
 			panel=2
 			detail=0
 			change("book")
-		"items","bosses","medals":
-			panel=["bosses","items","medals"].find(cmd)
+		"items","bosses","medals","patterns":
+			panel=["bosses","items","medals","patterns"].find(cmd)
 			detail=0
 			change("book")
 		"album":
@@ -372,7 +405,7 @@ func act(cmd:String):
 		"prev_pic","next_pic":album.flip(1 if cmd=="next_pic" else -1)
 		"older","newer":focus_medal=posmod(focus_medal+(1 if cmd=="newer" else -1),30)
 		"prev","more":
-			detail=clampi(detail+(1 if cmd=="more" else -1),0,5 if panel==1 else 4)
+			detail=clampi(detail+(1 if cmd=="more" else -1),0,_last_page())
 			change("book")
 		"endless":play(0)
 		"map":
@@ -410,11 +443,16 @@ func act(cmd:String):
 				arena.offset=data.offset
 			profile.save()
 		_:
-			if cmd.begins_with("award"):
+			if cmd.begins_with("pilot"):choose_pilot(int(cmd.trim_prefix("pilot")))
+			elif cmd.begins_with("award"):
 				focus_medal=int(cmd.trim_prefix("award"))
 				change("award")
 			elif cmd.begins_with("face"):
 				play(int(cmd.trim_prefix("face"))*5,{"practice_boss":true})
+			elif cmd.begins_with("pattern"):
+				play(0,{"practice_pattern":int(cmd.trim_prefix("pattern"))})
+			elif cmd.begins_with("phrase"):
+				play(0,{"practice_pattern":Patterns.E.Shape.WORDS,"phrase":int(cmd.trim_prefix("phrase"))})
 			elif cmd.begins_with("try"):
 				play(0,{"practice_item":int(cmd.trim_prefix("try"))})
 			elif cmd.begins_with("level"):
@@ -425,7 +463,10 @@ func act(cmd:String):
 func _draw():
 	buttons.clear()
 	var full=transform.affine_inverse()*get_viewport_rect()
-	draw_rect(full,PAPER)
+	if scene in ["ready","play","impact"]:
+		draw_rect(full,Color("f7f4ef"))
+		box(Rect2(-1,87,402,626),PAPER,10)
+	else:draw_rect(full,PAPER)
 
 	match scene:
 		"home":_home_ui()
@@ -554,7 +595,12 @@ func _hangar():
 	round_btn(352,289,"next","right")
 	label(PILOTS[selected],200,414,35,INK,0,true)
 	label(TRAITS[selected],200,462,16,MUTED)
-	for i in 8:disk(Vector2(130+i*20,524),4 if i==selected else 2.4,LIVERY[i] if selected==i else RULE)
+	for i in 8:
+		var pos=Vector2(53+i*42,524)
+		if selected==i:disk(pos,19,Color(LIVERY[i],.12))
+		plane(pos,12 if i==selected else 10,-PI/2,i)
+		if selected==i:disk(pos+Vector2(0,25),2.7,LIVERY[i])
+		hit(Rect2(pos-Vector2(21,24),Vector2(42,48)),"pilot"+str(i))
 	if unlocked():
 		var mastery=mini(10,1+int(data.mastery[selected]/180.0))
 		label("Lv. %d    ·    最佳  "%mastery+clock_text(float(data.best_by[selected])),200,590,16,MUTED)
@@ -596,13 +642,20 @@ func _hud():
 		if a.boss and a.elapsed==0:msg=Boss.hint(a.boss_id)
 		if practice:
 			if a.practice_item>=0:
-				msg="按住拖动"
+				msg="滑动瞄准" if a.practice_item==24 else "按住拖动"
 				round_btn(50,748,"back","book_return")
 				round_btn(350,748,"next","next_item")
+			if a.practice_pattern>=0:
+				if a.elapsed==0:Patterns.options(self,a.emitter)
+				msg=Patterns.E.TITLES[a.practice_pattern]
+				if start_snapshot.has("phrase"):msg=" ".join(Patterns.Words.PHRASES[start_snapshot.phrase])
+				round_btn(50,748,"back","book_return")
+				round_btn(350,748,"next","next_pattern")
 			msg="试飞   "+msg
 		label(msg,200,749,14,MUTED,0,false,256 if practice else 340)
 	elif a.exit_open:label("飞向顶部出口",200,749,14,MINT)
 	elif a.message_t>0:label(a.message,200,749,14,MUTED)
+	else:Arena.Badge.rail(self,a)
 
 func _result_ui():
 	var pause=scene=="pause"
@@ -627,7 +680,15 @@ func _result_ui():
 	elif won and a.level<255:action_btn(553,"下一关","next")
 	elif won:action_btn(553,"返回主页","home")
 	else:action_btn(553,"再来一次","again")
-	if practice and a.practice_item>=0:
+	if practice and a.practice_pattern>=0:
+		round_btn(79,694,"home","home")
+		Patterns.stamp(self,a.practice_pattern,Vector2(200,694),14)
+		hit(Rect2(151,663,98,86),"book_return")
+		round_btn(321,694,"next","next_pattern")
+		label("主页",79,729,13,MUTED)
+		label("弹幕图鉴",200,729,13,MUTED)
+		label("下一组",321,729,13,SKY)
+	elif practice and a.practice_item>=0:
 		round_btn(79,694,"home","home")
 		Icons.draw(self,a.practice_item,Vector2(200,694),16)
 		hit(Rect2(151,663,98,86),"book_return")
@@ -736,6 +797,9 @@ const SECTIONS=["续航","破局","冒险","身法","收藏"]
 const TONES=[SKY,RED,MINT,VIOLET,Color("c58400")]
 var focus_medal=-1
 
+func _last_page()->int:
+	return [4,Arena.ITEMS.size()/6-1,4,2][panel]
+
 func _pager(pages):
 	if detail>0:round_btn(56,616,"back","prev")
 	if detail+1<pages:round_btn(344,616,"next","more")
@@ -794,7 +858,8 @@ func _award_detail():
 	round_btn(289,704,"next","newer")
 
 func _book_ui():
-	if panel==2:
+	if panel==3:Patterns.page(self,detail)
+	elif panel==2:
 		_awards()
 	else:
 		_header("首领图鉴" if panel==0 else "道具图鉴","已击败 %d / 51"%(data.cleared/5) if panel==0 else "点按道具试飞")
@@ -803,7 +868,7 @@ func _book_ui():
 				var y=215+i*63
 				var id=detail*6+i
 				hit(Rect2(26,y-30,348,60),"try"+str(id))
-				Icons.draw(self,id,Vector2(47,y),18.5)
+				Arena.Badge.tile(self,id,Vector2(49,y),21.0,1.0)
 				glyph("next",Vector2(359,y),.58,MUTED)
 				label(Arena.ITEMS[id][0],80,y,16,INK,-1)
 				label(Arena.ITEMS[id][1],146,y,13,MUTED,-1,false,198)
@@ -818,16 +883,17 @@ func _book_ui():
 					glyph("lock",Vector2(x,y),.9,Color("b0b7c5"))
 				else:hit(Rect2(x-40,y-39,80,87),"face"+str(id))
 				label(Boss.title(id) if id*5<=data.cleared else "%03d"%[id*5],x,y+39,13,MUTED)
-		_pager(6 if panel==1 else 5)
-	for i in 3:
-		var x=87+113*i
+		_pager(Arena.ITEMS.size()/6 if panel==1 else 5)
+	for i in 4:
+		var x=59+94*i
 		var col=INK if panel==i else MUTED
 		if i==0:draw_texture_rect(Boss.Atlas.FACES[2][2],Rect2(x-13,674,26,26),false)
 		elif i==1:Icons.draw(self,29,Vector2(x,687),13)
-		else:mark("trophy",Vector2(x,687),.89,Color("e39505"))
-		label(["首领","道具","成就"][i],x,722,15,col)
+		elif i==2:mark("trophy",Vector2(x,687),.89,Color("e39505"))
+		else:Patterns.stamp(self,6,Vector2(x,687),12)
+		label(["首领","道具","成就","弹幕"][i],x,722,15,col)
 		if panel==i:box(Rect2(x-10,742,20,3),INK,2)
-		hit(Rect2(x-55,658,110,93),["bosses","items","medals"][i])
+		hit(Rect2(x-47,658,94,93),["bosses","items","medals","patterns"][i])
 
 
 func _album_ui():
@@ -909,7 +975,9 @@ func _capture_series():
 	for i in 178:arena.step(1./60.)
 	arena.begin_drag(Vector2.ZERO)
 	arena.drag_to(Vector2.ZERO,Vector2(55,-120)/arena.sensitivity)
-	for i in 178:arena.step(1./60.)
+	for i in 178:
+		arena.drag_to(Vector2.ZERO,Vector2.from_angle(-2+i*.011)*4)
+		arena.step(1./60.)
 	await _snap("light")
 	arena.end_drag()
 	arena.safe=0

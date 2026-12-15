@@ -20,7 +20,7 @@ func reset():
 func advance(a):
 	if not a.relative:
 		reset()
-		for dest in a.strokes:
+		for dest in a.strokes.duplicate():
 			a._stroke_to(dest)
 			if a.done or a.warped: break
 		a.strokes.clear()

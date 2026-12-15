@@ -27,6 +27,9 @@ func _init() -> void:
 
 func _choose(a: Arena) -> Vector2:
 	var start: Vector2 = a.player
+	if a.buffs.has(24):
+		var aim:Vector2=a.boss.position if a.boss else a.nearest(start)
+		return start.direction_to(aim)*SPEED
 	var goal := EXIT if a.exit_open else HOME
 	var nearest := INF
 	if not a.exit_open:

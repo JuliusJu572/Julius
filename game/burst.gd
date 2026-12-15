@@ -60,21 +60,33 @@ static func _emblem(c: Node2D, p: Vector2, size: float, lean: float, tint: Color
 	c.draw_set_transform(Vector2.ZERO)
 
 
+# One hit at the pickup radius. The two small rebounds below only animate
+# the ink. Fade the final impression in place, without another contraction.
+const BEAT := .4
+const RADII := [1.0, .90, 1.10, .95, 1.15]
+const FADE_FROM := 1.6
+const PRINT_END := 2.4
+const END := 3.0
+
 static func pulse(age: float) -> float:
-	if age>=2.4: return 0.0
-	var u := fmod(age,.8)
-	return lerpf(.16,1.0,1-pow(1-minf(1,u/.4),3)) if u<.4 else 1-.84*smoothstep(.4,.8,u)
+	var phase := clampf(age / BEAT, 0.0, RADII.size()-1)
+	var i := mini(floori(phase), RADII.size()-2)
+	return lerpf(RADII[i], RADII[i+1], smoothstep(0.0,1.0,phase-i))
+
+
+static func opacity(age: float) -> float:
+	return .96 * (1.0-smoothstep(FADE_FROM,PRINT_END,age))
 
 
 static func blast(canvas: Node2D, center: Vector2, extent: float, elapsed: float) -> void:
-	if elapsed>=3 or extent<=0: return
-	if elapsed<2.4:
-		_disc(canvas, center, extent*pulse(elapsed), Color(VERMILION,.96))
-	var size := extent * (.0042 + .0084*smoothstep(0,.14,elapsed))
+	if elapsed>=END or extent<=0: return
+	if elapsed<PRINT_END:
+		_disc(canvas, center, extent*pulse(elapsed), Color(VERMILION,opacity(elapsed)))
+	var size := extent * .0126
 	var pos := center + Vector2.UP * extent * (.85*smoothstep(0,2.5,elapsed)-.04)
 	pos.x = clampf(pos.x, 46 * size, 400 - 46 * size)
 	pos.y = clampf(pos.y, 55 * size, 620 - 55 * size)
-	_emblem(canvas,pos,size,0,Color(SHELL,.8*(1-elapsed/3.0)))
+	_emblem(canvas,pos,size,0,Color(SHELL,.8*(1-elapsed/END)))
 
 
 # Each ray runs from edge to edge. Two layers slide in opposite directions,

@@ -38,7 +38,10 @@ func geometry(px: Vector2i, area: Rect2i, native := false) -> Rect2:
 	var safe := Layout.safe_rect(view, px, area)
 	var placement := Layout.fit(safe)
 	var zoom := placement.get_scale()
-	check(zoom.x <= 1 and zoom.x == zoom.y and zoom.x > 0, "invalid scale")
+	check(zoom.x == zoom.y and zoom.x > 0, "invalid scale")
+	var flight := Layout.fit(safe,true)
+	check(safe.grow(.02).encloses(flight * Layout.FLIGHT), "unsafe flight bounds")
+	check(flight.get_scale().x == flight.get_scale().y, "stretched flight")
 	if native: check(zoom == Vector2.ONE, "unnecessary shrink on %s" % px)
 	var os_bounds := Rect2(area).grow(.01)
 	var actual := placement * Layout.CONTENT

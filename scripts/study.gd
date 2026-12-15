@@ -59,7 +59,7 @@ func start():
 	for j in 5:a.destroy(a.dots.size()-1)
 	for i in 100:a.step(DT)
 	a.burst(Vector2(266,103),a.BLAST_R,a.RED)
-	for i in 24:a.step(DT)
+	for i in 36:a.step(DT)
 	await snap("print")
 	for pattern in [4,5]:
 		setup(pattern)

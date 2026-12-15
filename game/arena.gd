@@ -34,16 +34,22 @@ const COIN_ID = -1
 const Icons = preload("res://game/icons.gd")
 const Boss = preload("res://game/boss.gd")
 const Stages = preload("res://game/stages.gd")
+const Extra=preload("res://game/new_powers.gd")
+var extra=Extra.new()
+var durations={}
+const Badge=preload("res://game/pickup_badge.gd")
+var picked_id=-1
+var picked_time=0.0
 const ITEMS = [
-	["爆墨","在原地炸开彩点"],["折光","十字贯穿"],["雷链","连接最近的敌人"],["卫星","用环绕的卫星撞开彩点"],["雨刷","从左向右扫过整张纸"],["花火","八方向散射"],
+	["爆墨","原地爆破，只清除一次"],["折光","十字贯穿"],["雷链","连接最近的敌人"],["卫星","用环绕的卫星撞开彩点"],["雨刷","从左向右扫过整张纸"],["花火","八方向散射"],
 	["余烬","沿途留下火焰"],["灯罩","留在红灯下，消除靠近的彩点"],["复影","影子沿旧路线追击"],["霜迹","冰冻航迹附近的敌人"],["牵线","拉出一根清场线"],["闭环","沿绿线绕回起点，消除圈内彩点"],
-	["纸盾","抵挡一次碰撞"],["蛛网","全场减速，新球半秒后入网"],["飞镖","旋转护身，冲进彩点群"],["诱饵","吸引追踪球"],["风墙","推开附近敌人"],["回卷","受击时退回旧位置"],
+	["纸盾","抵挡一次碰撞"],["蛛网","全场减速，新球半秒后入网"],["飞镖","旋转护身，让追兵掉头"],["诱饵","吸引追踪球"],["风墙","推开附近敌人"],["回卷","受击时退回旧位置"],
 	["引力","牵引并吞没敌人"],["纸鲨","跟着小鲨鱼吞掉彩点"],["倒带","敌人短暂反向"],["复印","延长下一件时效道具"],["磁铁","吸引附近道具"],["彩蛋","随机发动两件基础道具"],
-	["炮台","原地扫射，金圈内安全"],["镜翼","沿中线镜像飞行，替你清路"],["棱镜","随朝向折射三道光"],
+	["炮台","驻留金圈，滑动瞄准"],["镜翼","沿中线镜像飞行，替你清路"],["棱镜","随朝向折射三道光"],
 	["传送门","离开后再进圈，传到另一端"],["收束","从远处向拾取点收拢"],["弹星","五角星撞墙后继续弹跳"],
-	["潮头","短暂蓄力，沿机头方向冲出"],["三浪","从拾取点向三面推开红浪"],["金库","一次获得 12 枚金币"],
-	["感应盾","敌人靠近时自动震开一圈"],["分岔","击中彩点后向左右分裂"],["折扇","两把扇子原地转动清场"]
-]
+	["潮头","短暂蓄力，沿机头方向冲出"],["三浪","同时向上、右下、左下放出火团"],["金库","一次获得 12 枚金币"],
+	["感应盾","触碰后留下持续清场的绿云"],["分岔","击中彩点后向左右分裂"],["折扇","两把扇子原地转动清场"]
+] + Extra.ITEMS
 # Ten ink swatches keep a moving formation legible over earlier marks.
 const COLORS = [Color("f45036"),Color("07488c"),Color("ffde36"),Color("79bd46"),
 	Color("98b0d1"),Color("f9c6c1"),Color("85d9e0"),Color("ff886c"),Color("af8c66"),Color("98979e")]
@@ -96,6 +102,7 @@ var flakes = []
 var paint=preload("res://game/paint.gd").new()
 var items = []
 var pools = []
+var trails=preload("res://game/trail_index.gd").new()
 var shots = []
 var lines = []
 var buffs = {}
@@ -132,6 +139,7 @@ var relative = true
 var sensitivity = 1.4
 var offset = 0.0
 var practice_item=-1
+var practice_pattern=-1
 const GATE_HALF=100*Tempo.UNIT
 var gate_x = 200.0
 var view_motion = true
@@ -178,7 +186,21 @@ func setup(at:int, id:int, snapshot:Dictionary, prefs:Dictionary):
 		if p.distance_to(Vector2(255,268))<60:p.y-=65
 		add_dot(p,p.direction_to(player).rotated(rng.randf_range(-.54,.54))*Tempo.HOMING_SPEED,1,Tempo.SMALL/DOT_SCALE)
 	practice_item=snapshot.get("practice_item",-1)
-	if practice_item>=0:
+	practice_pattern=snapshot.get("practice_pattern",-1)
+	if practice_pattern>=0:
+		dots.clear()
+		player=Vector2(200,510)
+		target=player
+		emitter.practice=practice_pattern
+		emitter.live=false
+		emitter.next_at=2.0
+		emitter.letter_index=snapshot.get("phrase",0)
+		emitter.repeat_phrase=snapshot.has("phrase")
+		emitter.rhythm=snapshot.get("rhythm",0)
+		emitter.density=snapshot.get("density",1)
+		spawn_cd=INF
+		wave_cd=INF
+	elif practice_item>=0:
 		pickup(practice_item,player)
 		safe=1.6
 		coins=0
@@ -186,14 +208,19 @@ func setup(at:int, id:int, snapshot:Dictionary, prefs:Dictionary):
 		for i in 24:_spawn()
 	elif level>0:
 		_spawn_item(24 if level==1 else rng.randi_range(0,ITEMS.size()-1),Vector2(255,268))
-	item_cd=Tempo.BOSS_PERIOD[boss_id-1] if boss else Tempo.item_period(level)
+	if practice_pattern>=0:item_cd=INF
+	else:item_cd=Tempo.BOSS_PERIOD[boss_id-1] if boss else Tempo.item_period(level)
 
 func begin_drag(p:Vector2):
 	touch=true
+	tricks.aim_stick=Vector2.ZERO
 	if not relative: drag_to(p,Vector2.ZERO)
 
 func drag_to(p:Vector2,delta:Vector2):
 	if not touch:return
+	if buffs.has(24):
+		tricks.steer(delta)
+		return
 	target=(target+delta*sensitivity if relative else p-Vector2(0,offset)).clamp(Vector2(9,7),Vector2(391,610))
 	if strokes.is_empty() or target!=strokes.back():strokes.append(target)
 
@@ -217,15 +244,19 @@ func _collect():
 		else:pickup(item.id,item.p)
 
 func _stroke_to(dest:Vector2):
-	if dest==player:return
+	if dest==player or buffs.has(24):return
 	angle=player.angle_to_point(dest)
 	var origin=player
 	var steps=ceili(origin.distance_to(dest)/4.0)
 	for j in steps:
 		player=origin.lerp(dest,float(j+1)/steps)
 		_collect()
+		if buffs.has(24):return
+		if buffs.has(39):extra.erase_ahead(self)
+		# A dot in an active clearing zone cannot hit during a swept drag.
+		if not pools.is_empty():paper.clear_path(self)
 		if buffs.has(11):_trace_loop()
-		if buffs.has(33):paper.guard(self)
+		if shield>0 or buffs.has(33):paper.guard(self)
 		if tricks.warp(self):
 			warped=true
 			return
@@ -296,8 +327,8 @@ func _boss_orb(p:Vector2,v:Vector2,kind:int):
 			d.shape="heart"
 		18,25,27:d.col=Color("42b5f5")
 
-func add_dot(p:Vector2,v:Vector2,kind:int,r:float,ttl:=13.5,warm:=0.0):
-	if dots.size()>=155: return
+func add_dot(p:Vector2,v:Vector2,kind:int,r:float,ttl:=13.5,warm:=0.0,dense:=false):
+	if dots.size()>=(emitter.DENSE_LIMIT if dense else 155): return
 	dots.append({"p":p,"v":v,"r":r,"core":r*DOT_SCALE*.4,"warm":warm,"notice":warm,"kind":kind,"col":COLORS[rng.randi_range(0,COLORS.size()-1)],
 		"web_delay":.5 if buffs.has(13) else 0.0,"ttl":ttl,"age":0.0,"speed":v.length()})
 
@@ -316,7 +347,8 @@ func _spawn():
 
 func _spawn_item(id:int,p:Vector2,growing:=false):
 	var delay=GROWTH if growing else 0.0
-	items.append({"id":id,"p":p,"ttl":9.0 if id==COIN_ID else INF,"appeared":elapsed,"ready":elapsed+delay})
+	var life=9.0 if id==COIN_ID else Tempo.PICKUP_SECONDS
+	items.append({"id":id,"p":p,"ttl":life+delay,"life_max":life,"appeared":elapsed,"ready":elapsed+delay})
 
 func _drop():
 	var id=Tempo.choose_power(self)
@@ -328,22 +360,33 @@ func _drop():
 func pickup(id:int,p:Vector2,bonus:=false):
 	if not bonus:
 		if practice_item<0: picked_count+=1
+		picked_id=id
+		picked_time=.72
 		found.emit(id)
 		coins+=1
 		if view_motion and id!=0: feedback.activate(id,p if id in [0,1,2,4,5,7,10,15,18,24,27,28] else player,0 if id==4 else angle)
 		if pilot==4: burst(p,37,VIOLET)
 		safe=maxf(safe,.28)
+	if id in [12,33]:paper.shell_age=0
 	var scale_t = (1.35 if buffs.has(21) else 1.0)
-	if id>=30:
+	if id>=36:
+		extra.activate(self,id,p,scale_t)
+	elif id>=30:
 		paper.activate(self,id,p,angle)
 	elif id>=24:
 		buffs.erase(21)
-		buffs[id]=Tricks.DURATION[id-24]*scale_t
+		buffs[id]=(6.0 if id==24 and level else Tricks.DURATION[id-24])*scale_t
 		tricks.activate(id,p,angle)
-		if id==24:tricks.post_duration=buffs[id]
+		if id==24:
+			tricks.post_duration=buffs[id]
+			player=p
+			target=p
+			warped=true
+			flight.reset()
+			strokes.clear()
 	if id in [3,6,8,9,10,11,13,14,15,16,18,19,20,22]:
 		buffs.erase(21)
-		buffs[id]=[0,0,0,4.2,0,0,(2.4 if level else 2.8),0,5,6,4.5,6.5,0,(5 if level else 4),5.5,5,4,0,4.5,8,2.2,0,8][id]*scale_t
+		buffs[id]=[0,0,0,4.2,0,0,(2.4 if level else 2.8),0,5,6,4.5,6.5,0,(5 if level else 4),(5.7 if level else 6.7),5,4,0,4.5,8,2.2,0,8][id]*scale_t
 	match id:
 		0:burst(p,BLAST_R,RED)
 		1:
@@ -371,6 +414,7 @@ func pickup(id:int,p:Vector2,bonus:=false):
 		23:
 			pickup(rng.randi_range(0,5),p,true)
 			pickup(rng.randi_range(6,16),p,true)
+	if buffs.has(id) and buffs[id]<60:durations[id]=buffs[id]
 	if boss and not bonus: boss.hit(3.2)
 
 func nearest(p:Vector2)->Vector2:
@@ -440,7 +484,10 @@ func _hurt(contact:Vector2=Vector2.INF,tint:Color=RED):
 	if safe>0 or buffs.has(14) or tricks.protected(self,player): return
 	hits+=1
 	if shield>0 or buffs.has(17):
-		if shield>0: shield-=1
+		if shield>0:
+			shield-=1
+			paper.break_shell(self)
+			return
 		else:
 			buffs.erase(17)
 			player=history[0] if history.size()>0 else Vector2(200,390)
@@ -497,11 +544,22 @@ func _status(dt:float):
 	_settle_heading(dt)
 	while not wet.is_empty() and elapsed-wet.front()[3]>WET_SECONDS:wet.pop_front()
 	feedback.step(dt)
+	picked_time=maxf(0,picked_time-dt)
 	loop_time-=dt
 	for k in buffs.keys():
 		if buffs[k]>END_CUE and buffs[k]-dt<=END_CUE:sound.emit("expire")
 		buffs[k]-=dt
-		if buffs[k]<=0: buffs.erase(k)
+		if buffs[k]<=0:
+			buffs.erase(k)
+			durations.erase(k)
+			if k==14:safe=maxf(safe,.5)
+			if k==24:
+				# Aiming samples must not turn into a long flight on dismount.
+				safe=maxf(safe,.42)
+				target=player
+				flight.reset()
+				strokes.clear()
+				if buffs.has(11):loop=[player]
 	for arr in [lines,pools,flakes,blasts,items]:
 		for i in range(arr.size()-1,-1,-1):
 			var e = arr[i]
@@ -515,7 +573,7 @@ func _status(dt:float):
 				if e.life<=0: arr.remove_at(i)
 			elif e.has("col"):
 				e.t+=dt
-				if e.t>(3.0 if e.col==RED and e.r>=BLAST_R else .4): arr.remove_at(i)
+				if e.t>(Burst.END if e.col==RED and e.r>=BLAST_R else .4): arr.remove_at(i)
 			else:
 				if e.get("kind",-1)==7 and e.r>34 and e.t>END_CUE and e.t-dt<=END_CUE:sound.emit("expire")
 				e.t-=dt
@@ -538,8 +596,6 @@ func _status(dt:float):
 func _in_effect(d,dt:float)->bool:
 	var p:Vector2=d.p
 	if tricks.clears(self,p,d.r):return true
-	for mark in blasts:
-		if mark.col==RED and mark.r>=BLAST_R and mark.t<2.4 and p.distance_squared_to(mark.p)<pow(mark.r*Burst.pulse(mark.t)+d.r,2):return true
 	if buffs.has(3):
 		for j in 3:
 			if p.distance_to(satellite(j))<16: return true
@@ -551,9 +607,12 @@ func _in_effect(d,dt:float)->bool:
 		if p.distance_to(hole)<28:return true
 	if buffs.has(19) and hunter.distance_to(p)<29+d.r:return true
 	if buffs.has(14) and player.distance_to(p)<32+d.r:return true
-	for area in pools:
+	if pools.is_empty():return false
+	for area in trails.around(p):
 		if area.kind==4:
 			if absf(area.p.x-p.x)<area.r+d.r: return true
+		elif area.kind==33:
+			if area.p.distance_squared_to(p)<pow(area.r+d.core,2):return true
 		elif area.p.distance_squared_to(p)<area.r*area.r:
 			if area.kind==9: continue
 			else: return true
@@ -576,6 +635,8 @@ func _near(dot:Dictionary,gap:float):
 		graze_candidate=true
 
 func _move_dots(dt:float):
+	var fleeing=buffs.has(14) or buffs.has(24)
+	trails.prepare(pools)
 	separation.apply(dots,dt,player)
 	for i in range(dots.size()-1,-1,-1):
 		var d = dots[i]
@@ -594,7 +655,11 @@ func _move_dots(dt:float):
 			if _in_effect(d,t): destroy(i)
 			continue
 		if d.kind==6:d.v.y=minf(244,d.v.y+t*165)
-		if d.kind==1 or d.kind==5:
+		var escaping=fleeing and d.kind in [1,5] and not d.has("formation") and not d.has("volley") and not d.has("source")
+		if escaping:
+			# Only free pursuers panic. Their base speed and any slow effects survive.
+			d.v=player.direction_to(d.p)*d.speed
+		elif d.kind==1 or d.kind==5:
 			var aim = decoy if buffs.has(15) else player
 			var a = d.v.angle()
 			var turn = (1.6 if d.kind==1 else 1.2)+density*.58
@@ -603,13 +668,23 @@ func _move_dots(dt:float):
 		if d.kind==2:
 			if (d.p.x<4 and d.v.x<0) or (d.p.x>396 and d.v.x>0): d.v.x*=-1
 			if (d.p.y<4 and d.v.y<0) or (d.p.y>616 and d.v.y>0): d.v.y*=-1
-		if not pools.is_empty():
-			for area in pools:
+		if trails.has_frost:
+			for area in trails.around(d.p):
 				if area.kind==9 and area.p.distance_squared_to(d.p)<area.r*area.r:
 					t*=.18
 					break
 		if d.kind==4 and fmod(d.age,2.5)<.8: t*=.16
-		d.p+=d.v*pressure*t*(-1 if buffs.has(20) else 1)
+		var travel=t*pressure*(-1 if buffs.has(20) and not escaping else 1)
+		if d.has("rhythm"):travel*=emitter.Rhythm.rate(d.rhythm,d.age+d.phase)
+		if d.has("unfold") and travel>0:
+			var opening=minf(travel,d.unfold)
+			d.p+=d.v*opening
+			d.unfold-=opening
+			travel-=opening
+			if d.unfold<=.00001:
+				d.v=d.drift
+				d.erase("unfold")
+		d.p+=d.v*travel
 		if _in_effect(d,t):
 			destroy(i)
 			continue
@@ -644,6 +719,7 @@ func _advance_boss(dt:float):
 		boss=null
 		shots.clear()
 		if elapsed>=stage.time:open_gate()
+	elif shield>0 or buffs.has(33):paper.guard(self)
 	elif boss.position.distance_to(player)<boss.radius+hit_radius: _hurt()
 
 func open_gate():
@@ -674,10 +750,13 @@ func step(dt:float):
 		announce("刷新最佳纪录")
 		sound.emit("record")
 	warped=false
-	flight.advance(self)
+	if buffs.has(24):
+		player=tricks.post
+		target=player
+	else:flight.advance(self)
 	if done:return
 	_status(dt)
-	if level==0 and practice_item<0:director.update(self,dt)
+	if level==0 and practice_item<0 and practice_pattern<0:director.update(self,dt)
 	emitter.step(self,dt)
 	if not exit_open:
 		if level and not boss and elapsed>=stage.time:open_gate()
@@ -700,7 +779,8 @@ func step(dt:float):
 	if done:return
 	tricks.step(self,dt)
 	paper.step(self,dt)
-	if buffs.has(33):paper.guard(self)
+	extra.step(self,dt)
+	if shield>0 or buffs.has(33):paper.guard(self)
 	_move_dots(dt)
 	if done:return
 	if graze_candidate and graze_age>=.5 and safe<=0 and not buffs.has(14):
@@ -760,10 +840,13 @@ func _gate():
 		var f=fmod(elapsed*27,14) if view_motion else 4
 		for i in 3:glyph("up",Vector2(gate_x,52-f-13*i),1,Color(MINT,.98-.28*i))
 
-func _surprise():
+func _surprise(flip:=false):
 	# The tail stays near the plane, the entire balloon stays on the paper.
 	var x=1.0 if player.x<352 else -1.0
 	var y=-1.0 if player.y>56 else 1.0
+	if flip:
+		y=1. if player.y<565 else -1.
+		if player.y<68 or player.y>=565:x=-1. if player.x>44 else 1.
 	var s=1.0
 	if view_motion:s=.94+.15*sin(clampf(graze_age/.15,0,1)*PI)
 	var p=player+Vector2(19*x,29*y)
@@ -811,7 +894,7 @@ func _expiring():
 			15:_clock(decoy,15,left,tint)
 			18:_clock(hole,33,left,tint)
 			19:_clock(hunter,32,left,tint)
-			24:_clock(tricks.post,tricks.PROTECTED+3,left,RED)
+			24:pass # The gold seat rim already measures the full duration.
 			27:
 				for gate in tricks.portals:_clock(gate,25,left,tint)
 			28:_clock(tricks.anchor,20,left,tint)
@@ -836,9 +919,10 @@ func _draw():
 		ring(p,7+warning*6,Color(RED,.74),1.35)
 		line(p,p+spec[1].normalized()*25,Color(RED,.58),1.6)
 	for effect in blasts:
+		if effect.col==paper.GREEN and effect.r>=81:continue
 		if effect.col==RED and effect.r>=BLAST_R:
 			if view_motion:Burst.blast(self,effect.p,effect.r,effect.t)
-			elif effect.t<2.4:ring(effect.p,effect.r*Burst.pulse(effect.t),RED,2.0)
+			elif effect.t<.48:ring(effect.p,effect.r,Color(RED,1-effect.t/.48),2.0)
 			continue
 		var fade = maxf(0,1.0-effect.t/.4)
 		var r = (1.0-fade*fade)*effect.r
@@ -862,6 +946,9 @@ func _draw():
 		line(l.a,l.b,Color.WHITE,1.6*f)
 	var last_flame=null
 	for area in pools:
+		if area.kind==33:
+			paper.Shell.cloud(self,area.p,area.r,2.4-area.t)
+			continue
 		if area.kind in [4,6,7]:
 			if area.kind==6:
 				if last_flame!=null:
@@ -907,6 +994,7 @@ func _draw():
 		for i in 3: draw_arc(hole,28,5*elapsed+2*i,5*elapsed+2*i+1.35,14,VIOLET,4,true)
 	Brush.draw(self)
 	paper.draw(self)
+	extra.draw(self)
 	tricks.draw(self)
 	if view_motion:feedback.draw(self)
 	_expiring()
@@ -918,19 +1006,11 @@ func _draw():
 		if item.id==COIN_ID:
 			glyph("coin",p,.8)
 			continue
-		if item.ttl<1.8 and fmod(item.ttl,.24)<.08: continue
 		var growth=1.0
 		if elapsed<item.ready:
 			growth=maxf(.05,Tempo.grow((elapsed-item.appeared)/GROWTH)) if view_motion else .72
 		elif view_motion:growth+=.024*sin(4*elapsed)
-		draw_set_transform(p,0,Vector2.ONE*growth)
-		var hue=Color("ffb100") if item.id==32 else Feedback.HUES[item.id]
-		var span=HEXTILE
-		draw_polygon(regular(6,span+2.3),PackedColorArray([Color.WHITE]))
-		draw_polygon(regular(6,span+1.1),PackedColorArray([hue]))
-		draw_polygon(regular(6,span-1.5),PackedColorArray([Color.WHITE]))
-		draw_set_transform(Vector2.ZERO)
-		Icons.draw(self,item.id,p,11.6*growth)
+		Badge.tile(self,item.id,p,(HEXTILE+1.1)*growth,item.ttl/item.life_max)
 	for d in dots:
 		if d.has("source"):continue
 		var p = d.p
@@ -958,12 +1038,17 @@ func _draw():
 		elif d.kind==3: line(p,p-d.v.normalized()*16,Color(c,.48),3)
 		if kills:disk(p,radius+.8,Color(1,1,1,.86))
 		disk(p,radius,c)
+		if d.has("rhythm") and emitter.Rhythm.warning(d.rhythm,d.age+d.phase):
+			disk(p,radius*.43,PAPER)
 		if d.kind==2 or d.kind==5: disk(p,radius*.42,PAPER)
 		if d.kind==4: line(p-Vector2(3,0),p+Vector2(3,0),PAPER,2)
 	emitter.draw(self)
 	for flake in flakes:
 		disk(flake.p,2.7*flake.life/.35,flake.c)
-	if graze_age<.36 and not done:
+	if picked_time>0 and not done:
+		Badge.bubble(self)
+		if graze_age<.36:_surprise(true)
+	elif graze_age<.36 and not done:
 		_surprise()
 	elif cheers>0 and not done and view_motion:
 		var zoom=smoothstep(0,.11,cheers)*(1-smoothstep(.57,.71,cheers))
@@ -977,7 +1062,7 @@ func _draw():
 		draw_texture_rect(Boss.Atlas.FACES[cheer_face][2],Rect2(q-Vector2.ONE*12*zoom,Vector2.ONE*24*zoom),false)
 	if safe>0 and elapsed>0 and not (combo>.45 and chain>=7) and not buffs.has(14) and not tricks.protected(self,player):
 		ring(player,15+sin(elapsed*8),Color(SKY,minf(.86,4*safe)),1.6)
-	for i in shield: ring(player,17+i*4,Color(MINT,.94),2.1)
+	if shield>0 or buffs.has(33):paper.Shell.guard(self,player,paper.shell_age,shield,buffs.has(33))
 	if buffs.has(17): ring(player,14,VIOLET,1.5)
 	plane(player,AIRFRAME*size_factor,display_angle,pilot)
 	if done and not (exit_open and player.y<23 and absf(player.x-gate_x)<=GATE_HALF):

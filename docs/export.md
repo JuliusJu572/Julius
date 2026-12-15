@@ -33,6 +33,8 @@ macOS 使用已安装的编辑器，请在 Godot 编辑器设置的 Android 页�
 
 GitHub Actions 在拉取请求上运行测试，推送至 main 或手动启动工作流还会生成 `Julius-arm64-debug`，保留 14 天。CI 每次使用临时调试密钥。跨构建的签名可能不同，Android 可能拒绝覆盖安装。卸载会清除本地进度。建议需要保留进度的玩家使用固定本地密钥构建。
 
+Android 图标包含独立前景、纸色底层和单色轮廓。Godot 4.8 的非 Gradle 模板把带单色图的 XML 写入 `res/mipmap-anydpi-v26/icon.xml`。本地 `aapt2 dump badging` 提示另一个名为 `themed_icon.xml` 的引用路径为空，退出码为 0。通过 `aapt2 dump xmltree builds/Julius.apk --file res/mipmap-anydpi-v26/icon.xml` 可以逐项核对实际打包的三层图标。桌面验签无法验证各个手机启动器的显示效果。
+
 ## iOS 导出及未签名编译
 
 安装完整 Xcode 和匹配的 Godot iOS 导出模板。第一条命令导出 Xcode 项目，第二条会重新导出并编译通用 iOS 设备的调试构建。两条任选其一。

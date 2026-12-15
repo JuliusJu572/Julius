@@ -2,6 +2,7 @@ extends SceneTree
 ## Validate the vector originals in the two live sizes. Add
 ## -- --sheet=/tmp/icons.png to inspect the actual Godot draw path.
 const Icons=preload("res://game/icons.gd")
+const Feedback=preload("res://game/feedback.gd")
 const SHEET_SIZE:=Vector2i(1200,128*ceili(Icons.COUNT/6.0))
 var errors:=0
 
@@ -16,6 +17,7 @@ func check(condition:bool,why:String):
 
 
 func verify():
+	check(Icons.COUNT==48 and Feedback.HUES.size()==Icons.COUNT,"feedback and pickup count")
 	for size in [26,50]:
 		var designs:={}
 		for id in Icons.COUNT:
@@ -71,5 +73,18 @@ func sheet(file:String):
 	root.add_child(view)
 	view.add_child(ProofPanel.new())
 	await RenderingServer.frame_post_draw
-	check(view.get_texture().get_image().save_png(file)==OK,"failed to save")
+	var proof:=view.get_texture().get_image()
+	for id in Icons.COUNT:
+		var cell:=Vector2i(100+200*(id%6),64+128*(id/6))
+		for format in [[-57,13],[-1,25],[61,35]]:
+			var r:int=format[1]
+			var center:=cell+Vector2i(format[0],0)
+			var filled:=0
+			for x in range(-r,r):
+				for y in range(-r,r):
+					if x*x+y*y>r*r:continue
+					var pixel:=proof.get_pixel(center.x+x,center.y+y)
+					if pixel.get_luminance()<.84:filled+=1
+			check(filled>r*r*.42,"blank draw %d radius %d"%[id,r])
+	check(proof.save_png(file)==OK,"failed to save")
 	view.free()

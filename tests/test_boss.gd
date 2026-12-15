@@ -33,8 +33,59 @@ func _check_orb(pos: Vector2, velocity: Vector2, kind: int) -> void:
 	shots += 1
 
 
+# Strip out absolute field position, raw shot speed, health, radius, name,
+# texture and encounter number. Compare the timing and geometry of a turn.
+func _score(boss: Boss) -> Array:
+	var out := []
+	for dash in boss._dashes:
+		_check(dash.at >= Boss.NOTICE and dash.duration >= .35,"dash before tell")
+		out.append(["dash",roundi((dash.at-Boss.NOTICE)*100),roundi((dash.b-dash.a).length())])
+	for pulse in boss._pulses:
+		_check(pulse.at >= Boss.NOTICE, "orb before tell")
+		out.append([pulse.kind,roundi((pulse.at-Boss.NOTICE)*100),
+			roundi(rad_to_deg(pulse.velocity.angle())),roundi(pulse.point.distance_to(boss.position))])
+	return out
+
+
+func _check_rehearsal(boss: Boss, plays: Dictionary, poses: Dictionary) -> void:
+	# Equalize starting pose, radius, HP, target and history. Compare gameplay
+	# with motion on and off, including the moment an attack is locked.
+	var pose := []
+	var score := []
+	for reduced in [false,true]:
+		boss.setup(index, 60)
+		boss.reduced_motion = reduced
+		boss.radius = 34
+		boss._new_round = .01
+		player = Vector2(249,343)
+		boss.step(1.0/60,player)
+		var plan := _score(boss)
+		_check(not plan.is_empty(), "empty opening")
+		if reduced:
+			_check(plan == score,"reduced motion changed attack")
+		else:
+			score = plan
+			_check(not plays.has(plan), "duplicate attack with %s"%plays.get(plan))
+			plays[plan] = index
+		boss.hit(47)
+		for j in 45:
+			player += Vector2(-.5,1)
+			boss.step(1.0/60,player)
+			var sample := boss._pose()
+			if reduced:
+				_check(sample == Vector4(0,1,1,0),"motion leaked")
+			elif j % 7 == 0:
+				pose.append(sample)
+		_check(_score(boss) == plan,"retargeted during warning")
+	_check(not poses.has(pose), "duplicate anticipation with %s"%poses.get(pose))
+	poses[pose] = index
+	boss.reduced_motion = false
+
+
 func _run() -> void:
 	var names := {}
+	var plays := {}
+	var poses := {}
 	var boss := Boss.new()
 	root.add_child(boss)
 	boss.orb.connect(_check_orb)
@@ -45,6 +96,7 @@ func _run() -> void:
 		_check(not who.is_empty() and not names.has(who), "missing or duplicate title")
 		names[who] = true
 		_check(not Boss.hint(index).is_empty(), "missing hint")
+		_check_rehearsal(boss,plays,poses)
 		boss.setup(index, 60.0)
 		_check(boss.hp == boss.max_hp and boss.hp == 60.0, "reset")
 		var start := shots
@@ -57,6 +109,9 @@ func _run() -> void:
 			if tick == FPS * 15 or tick == FPS * 30:
 				boss.hit(21.0)
 			boss.step(1.0 / FPS, player)
+			if tick % 6 == 0:
+				var pose := boss._pose()
+				_check(pose.is_finite() and pose.y >= .74 and pose.y <= 1.26 and pose.z >= .74 and pose.z <= 1.26 and absf(pose.w) <= 7.0, "pose exceeded bounds")
 			_check(FIELD.grow(-boss.radius).has_point(boss.position), "position")
 			_check(last_pos.distance_to(boss.position) < 16.0, "teleport")
 			if not boss._dashes.is_empty():
@@ -74,10 +129,12 @@ func _run() -> void:
 	boss.free()
 	_check(kinds.size() == 3, "missing attack kind")
 	if failures == 0:
-		print("Bosses OK: %d unique names, 45 seconds each, %d safe orbs" % [names.size(), shots])
+		print("Bosses OK: %d names, %d attack plans, %d poses, 45 seconds each, %d safe orbs" % [names.size(), plays.size(), poses.size(), shots])
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--sheet="):
 			await _sheet(arg.trim_prefix("--sheet="))
+		if arg.begins_with("--warnings="):
+			await _warnings(arg.trim_prefix("--warnings="))
 	quit(1 if failures > 0 else 0)
 
 
@@ -100,4 +157,30 @@ func _sheet(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	var result := view.get_texture().get_image().save_png(path)
 	_check(result == OK, "could not save sheet")
+	view.free()
+
+
+func _warnings(path: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		_check(false,"attack sheet requires a renderer")
+		return
+	var view := SubViewport.new()
+	view.size = Vector2i(1600,1860)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	for row in 3:
+		for col in 4:
+			var field := ColorRect.new()
+			field.position = Vector2(400*col,620*row)
+			field.size = Vector2(398,618)
+			field.clip_contents = true
+			view.add_child(field)
+			var stamp := Boss.new()
+			field.add_child(stamp)
+			stamp.setup([1,3,5,7,14,16,24,31,36,42,48,51][row*4+col],60)
+			if row == 2 and col == 3: stamp.hit(51)
+			for j in 106:
+				stamp.step(1.0/60, Vector2(151+sin(j*.06)*80,425))
+	await RenderingServer.frame_post_draw
+	_check(view.get_texture().get_image().save_png(path) == OK,"could not save warning sheet")
 	view.free()

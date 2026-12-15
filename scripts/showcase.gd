@@ -56,9 +56,6 @@ func _demonstrate():
 		if t>.82:
 			var u=t-.82
 			match example:
-				24:
-					var r=smoothstep(.65,1.22,u)*72-smoothstep(1.8,2.53,u)*72
-					dest+=Vector2(-r,.72*r)
 				6:
 					dest+=Vector2(-127*sin(3.9*u),113*(1-cos(u*3.6)))
 				11:
@@ -70,7 +67,9 @@ func _demonstrate():
 				_:
 					dest+=Vector2(-66*sin(3*u),sin(2*u)*87)
 		if a.done:break
-		a.drag_to(Pilot.HOME,(dest-a.target)/a.sensitivity)
+		if example==24 and a.buffs.has(24):
+			a.drag_to(Pilot.HOME,Vector2.UP.rotated(lerpf(-.9,4.1,smoothstep(.68,4.25,t)))*7)
+		else:a.drag_to(Pilot.HOME,(dest-a.target)/a.sensitivity)
 		a.step(Pilot.STEP)
 	if a.done and not failed:
 		failed=true
@@ -129,12 +128,12 @@ func _process(_dt):
 		game.data.vibrate=false
 	if frame in CUTS:_begin(CUTS[frame])
 	if frame==692:
-		_start_run(221)
+		_start_run(911)
 		_skip(29.4)
 	if frame==805:_skip(73.7)
 	if frame==978:
-		_start_run(416)
-		_skip(15.45)
+		_start_run(127)
+		_skip(21.5)
 	if frame>=48 and frame<692:_demonstrate()
 	elif frame>=692 and game.arena and not failed:
 		_fly()

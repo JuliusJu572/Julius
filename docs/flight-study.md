@@ -2,6 +2,8 @@
 
 本文比较《Charles》Android 1.8、《Charles 2》Android 2.1 和 Julius 0.4.1。图中的飞机和颜料由 Julius 绘制。相关专题见[道具逐项表](item-study.md)、[发射与阵型](shooter-study.md)、[关卡与 51 场首领战](stage-study.md)、[音效与音乐](audio.md)、[模拟结果](balance.md)。
 
+0.5.0 保留了相对拖动和三次更新的位移分配。登上炮台后拖动只改变朝向，离台时释放之前的瞄准输入。擦过提示的声音已改为 180 毫秒的短口哨。详见[护盾与炮台](shield-study.md)和[声音说明](audio.md)。
+
 ## 先看操作差异
 
 | 手上能感到的变化 | 两份原生库和录像所支持的结论 | 本轮修改前的 Julius | Julius 0.4.1 |
@@ -52,7 +54,7 @@
 ## 用画面复查
 
 - [一代 11.52 到 31.60 秒](https://www.youtube.com/watch?v=nkTeyRU6YVw&t=11s)每秒 25 帧，在 502 帧中跟踪到 470 帧。机体速度中位数约为每秒 0.38 个场宽，95 分位约 1 个场宽。11.76 和 14.56 秒的两处急停，随后 160 和 240 毫秒的中心漂移约 0.3 和 1 像素，视觉转向晚约 3 到 4 帧。这只能说明机身没有长距离滑行。
-- [第 106 秒的红印](https://www.youtube.com/watch?v=nkTeyRU6YVw&t=106s)约宽 172 像素，画面宽 406。Julius 红印峰值宽 168，约占场宽 42%。初代大圆盘、面部、双层飞镖和炮台的旋转部分分别绘制，Julius 以独立的矢量层实现脉动和上浮。
+- [第 106 秒的红印](https://www.youtube.com/watch?v=nkTeyRU6YVw&t=106s)约宽 172 像素，画面宽 406。Julius 红印在 0.4.1 的峰值宽 168，约占场宽 42%。0.5.0 沿用这个起始直径，视觉峰值改为 193.2，见[五帧对照](red-scale.png)。初代大圆盘、面部、双层飞镖和炮台的旋转部分分别绘制，Julius 以独立的矢量层实现脉动和上浮。
 - [第 114 到 121 秒](https://www.youtube.com/watch?v=nkTeyRU6YVw&t=114s)可见三角预告和双向旋转点阵。第 120.84 到 121.16 秒、第 121.44 到 121.80 秒出现两次感叹号。按实测时长设计气泡，音色另行合成。
 - [初代另一局](https://www.youtube.com/watch?v=_T1k9zzDoVg)、[同心圆片段](https://www.youtube.com/watch?v=cJW_g7LLbe0&t=270s)、[二代第 100 关](https://www.youtube.com/watch?v=Tuao5Qf7rR4&t=29s)用于对照比例、构图和形状。二代只以预览帧作画面参考，精确调度来自安装包。
 

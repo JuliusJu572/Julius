@@ -1,15 +1,20 @@
 extends RefCounted
 ## Six timed spatial pickups. The arena owns collision, motion and time.
 ## Use world-space segments for both rendering and clearing.
-const DURATION = [5.1,5.2,3.4,5.0,2.2,5.5]
+const DURATION = [6.35,5.2,3.4,5.0,2.2,5.5]
 const GOLD = Color("ffbc04")
 const PROTECTED=52.0
 var post=Vector2.ZERO
 var bearing=0.0
+var aim_stick=Vector2.ZERO
+var aim_goal=0.0
+var controlled=false
 var cadence=0.0
 var rounds=[]
 var portal_flash=0.0
-var post_duration=5.0
+var post_duration=6.35
+var rounds_fired=0
+var finish_pulses=0
 var boss_cd=0.0
 var spin_time=0.0
 var anchor=Vector2.ZERO
@@ -21,12 +26,25 @@ var outline=0.0
 var cd=0.0
 var armed=false
 
+# Each new stroke starts anywhere on the glass. A virtual handle follows
+# the finger, so turning back needs at most 14 units of travel.
+func steer(delta:Vector2):
+	aim_stick=(aim_stick+delta).limit_length(14)
+	if aim_stick.length_squared()<4:return
+	aim_goal=aim_stick.angle()
+	controlled=true
+
 func activate(id:int,p:Vector2,heading:float):
 	match id:
 		24:
 			post=p
 			bearing=heading
+			aim_goal=heading
+			aim_stick=Vector2.ZERO
+			controlled=false
 			cadence=.8
+			rounds_fired=0
+			finish_pulses=0
 			boss_cd=0
 			rounds.clear()
 		27:
@@ -49,14 +67,23 @@ func step(a,dt:float):
 	segments.clear()
 	spin_time+=dt
 	portal_flash=maxf(0.0,portal_flash-dt)
-	# A fixed automatic sweep. Every visible gold block has its own position
+	# Heading is manual. Every visible gold block has its own position
 	# and trajectory. Once fired, turning the station cannot bend a row.
 	if a.buffs.has(24):
-		bearing+=dt*TAU/2.50
+		bearing=rotate_toward(bearing,aim_goal,dt*TAU*4) if a.view_motion else aim_goal
+		a.angle=bearing
+		a.display_angle=bearing
 		cadence-=dt
 		boss_cd-=dt
-		if cadence<=0:
+		var tail=1.2 if a.level else 1.3
+		if a.buffs[24]<tail-.00001:
+			if finish_pulses<3 and a.buffs[24]<=tail-finish_pulses*.5:
+				a.burst(post,76,GOLD)
+				finish_pulses+=1
+		elif cadence<=.00001:
 			cadence+=.05
+			if rounds_fired%10==0:a.sound.emit("volley")
+			rounds_fired+=1
 			var v=Vector2.from_angle(bearing)
 			rounds.append([post+v*PROTECTED,v])
 	for i in range(rounds.size()-1,-1,-1):
@@ -73,7 +100,7 @@ func step(a,dt:float):
 		for k in 3:
 			var v=Vector2.from_angle(a.angle+(k-1)*.39)
 			add_segment(a.player,v,5,[a.RED,a.SKY,a.MINT][k])
-	if a.buffs.has(27):warp(a)
+	if a.buffs.has(27) and not a.buffs.has(24):warp(a)
 	if a.buffs.has(28):
 		outline=a.buffs[28]*100
 	if a.buffs.has(29):
@@ -85,7 +112,7 @@ func step(a,dt:float):
 
 
 func warp(a)->bool:
-	if portals.size()!=2 or not a.buffs.has(27):return false
+	if a.buffs.has(24) or portals.size()!=2 or not a.buffs.has(27):return false
 	if a.player.distance_to(portals[0])>36 and a.player.distance_to(portals[1])>36:
 		armed=true
 	if not armed or cd>0:return false
@@ -146,11 +173,19 @@ func draw(a):
 func _draw_post(a):
 	var left:float=a.buffs[24]
 	var remaining=clampf(left/post_duration,0,1)
-	var pulse=.5+.5*sin(spin_time*8.0)
+	var pulse=.5+.5*sin(spin_time*8.0) if a.view_motion else .5
 	a.disk(post,PROTECTED,Color(GOLD,.045+.035*pulse))
 	if cadence>.05:
 		a.draw_arc(post,40,-PI/2,TAU*(1-cadence/.80)-PI/2,60,GOLD,2,true)
-	a.ring(post,PROTECTED,Color(GOLD,.4),1.3)
+	a.ring(post,PROTECTED,Color(GOLD,.25),1.4)
+	var axis=Vector2.from_angle(bearing)
+	var side_axis=axis.orthogonal()
+	var pointer=post+axis*(60+2*pulse)
+	a.poly([pointer+axis*4,pointer-axis*3+side_axis*4.5,pointer-axis*3-side_axis*4.5],a.INK)
+	if not controlled and left>post_duration-1.8:
+		for d in [-1,1]:
+			var hint=post+axis*55+side_axis*d*15
+			a.path([hint+side_axis*d*(-3)-axis*3,hint+side_axis*d*2,hint+side_axis*d*(-3)+axis*3],a.INK,1.5)
 	a.draw_arc(post,PROTECTED,-PI/2,TAU*remaining-PI/2,72,GOLD,3.5,true)
 	# Fixed feet and a rotating head distinguish the shelter from a carried item.
 	for i in 3:

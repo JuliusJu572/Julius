@@ -17,6 +17,7 @@ const HUES := [
 	VIOLET, GREEN, GREEN, BLUE, BLUE, AMBER, ICE, VIOLET, VIOLET, AMBER,
 	VIOLET, BLUE, BLUE, PINK, AMBER, VIOLET, BLUE, VIOLET, PINK, AMBER,
 	BLUE, RED, AMBER, GREEN, INK, AMBER,
+	AMBER, PINK, BLUE, PINK, GREEN, AMBER, ICE, INK, VIOLET, RED, BLUE, RED,
 ]
 
 class Accent:
@@ -112,14 +113,16 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 		_glint(c, p, a + .55, size + 1.2, Color(Color.WHITE, .94))
 		_glint(c, p, a + .55, size, color)
 	match id:
-		0, 5, 23, 29, 32, 35: # Burst, firework, surprise, bouncing star.
+		0, 5, 23, 29, 32, 35, 40: # Burst, firework, surprise, bouncing star.
 			var count := 8 if id == 5 else 6
+			if id == 40: count = 5
 			for i in count:
 				var rad := a + i * TAU / count + .36
 				var v := Vector2.from_angle(rad)
 				var dist := (45.0 if i % 2 else 61.0) * launch
 				var shade := color
 				if id == 23: shade = Color([RED, BLUE, AMBER, GREEN, VIOLET, PINK][i], dissolve)
+				elif id == 40: shade = Color(PINK, dissolve)
 				elif i % 2: shade = Color(AMBER if id != 29 else RED, dissolve)
 				if i % 2 or id == 29:
 					_glint(c, p + v * (7 + dist), rad + 1.9 * t, (8 + i % 3) * weight, shade)
@@ -129,11 +132,12 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 			var count := 4 if id == 1 else 3
 			for i in count:
 				var rad := i * PI / 2 + .23 if id == 1 else a + (i - 1) * .54
+				if id == 31: rad = -PI/2 + i*TAU/3
 				var v := Vector2.from_angle(rad)
 				var shade := Color([RED, BLUE, GREEN, AMBER][i], dissolve) if id == 26 else color
 				_blade(c, p + v * (10 + 43 * launch), v, 25 * weight, 3.8 * weight, shade)
 				_glint(c, p + v * (16 + 65 * launch), rad, 6.5 * weight, shade)
-		2: # Thin, jagged accents break away from the actual chain.
+		2, 41: # Thin, jagged accents break away from the actual chain.
 			for i in 3:
 				var v := Vector2.from_angle(a + i * TAU / 3)
 				var q := p + v * (10 + 22 * launch)
@@ -142,8 +146,8 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 					q + v * 13 - d * 3, q + v * 30])
 				c.draw_polyline(z, Color(INK, dissolve * .7), 4 * weight + .4, true)
 				c.draw_polyline(z, color, 2.6 * weight + .25, true)
-		3, 11, 18, 28:
-			var inward := id == 18 or id == 28
+		3, 11, 18, 28, 37:
+			var inward := id in [18, 28, 37]
 			var r := lerpf(59, 10, launch) if inward else lerpf(17, 52, launch)
 			var count := 2 if id == 11 else 3
 			for i in count:
@@ -168,7 +172,7 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 					_glint(c, p + v * (r + 16), v.angle(), 10 * weight, shade)
 				else:
 					_blade(c, p + v * (r + 9), v, (28 - abs(i) * 6) * weight, 4 * weight, shade)
-		7, 21: # Letterpress corners closing onto a sheet.
+		7, 21, 43: # Letterpress corners closing onto a sheet.
 			for i in 4:
 				var v := Vector2.from_angle(PI * .25 + i * PI / 2)
 				var q := p + v * (49 - 21 * launch)
@@ -179,14 +183,15 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 					var offset := Vector2(6,6)
 					var copy := PackedVector2Array([strip[0] + offset, strip[1] + offset, strip[2] + offset])
 					c.draw_polyline(copy, Color(BLUE, dissolve * .52), 1.8, true)
-		8, 14, 20: # Forward thrust, delayed wake and reverse.
-			var v := u if id == 14 else -u
+		8, 14, 20, 38, 39: # Forward thrust, delayed wake and reverse.
+			var v := u if id in [14, 39] else -u
 			if id == 20: v = Vector2.LEFT
+			if id == 38: v = Vector2.UP
 			for i in 2:
 				var q := p + v * (7 + launch * 31 + 12 * i)
 				var tint := Color(color, dissolve * .56) if i == 0 else color
 				_chevron(c, q, v, (10 + 3 * i) * weight, tint)
-		17: # A single sweep back against the clock.
+		17, 36: # A single sweep back against the clock.
 			var head := -3.7 * launch
 			var r := 18 + 16 * launch
 			_curl(c, p, head, -2.95, r, 5 * weight, color)
@@ -230,3 +235,24 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 			for i in 5:
 				var v := Vector2.from_angle(i * TAU / 5 + a)
 				_blade(c, p + v * (69 - launch * 42), -v, 18 * weight, 5.5 * weight, color)
+		42:
+			for i in range(-1, 2):
+				var q := p + Vector2(25*i*launch, -(48-13*absi(i))*launch)
+				c.draw_arc(q, 3+8*t, -.8, TAU-1.1, 20, color, 2*weight+.2, true)
+		44:
+			for i in [-1,1]:
+				var q: Vector2 = p + u*(10+58*launch) + n*i*22*sin(t*TAU)
+				_glint(c, q, a, 11*weight, color if i<0 else Color(ICE,dissolve))
+		45:
+			for i in 4:
+				var v := Vector2.from_angle(PI*.25 + i*PI/2)
+				var q := p + v*(15+31*(1-launch))
+				_blade(c,q,-v,12*weight,4*weight,color)
+		46:
+			var end := p + Vector2(1,-1)*launch*35
+			c.draw_polyline(PackedVector2Array([p, Vector2(end.x,p.y), end]), color, 4*weight+.2, true)
+			_glint(c,end,0,8*weight,Color(AMBER,dissolve))
+		47:
+			for i in range(-1,2):
+				var v := Vector2.from_angle(2.2+i*.24)
+				_blade(c,p-v*(28+46*(1-launch)),v,21*weight,5*weight,color)

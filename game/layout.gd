@@ -17,7 +17,11 @@ static func safe_rect(view: Vector2, screen: Vector2i, safe: Rect2i) -> Rect2:
 			Vector2(clipped.size) / Vector2(screen) * view)
 
 
-static func fit(safe: Rect2) -> Transform2D:
-	var ratio := safe.size / CONTENT.size
-	var zoom := minf(1.0, minf(ratio.x, ratio.y))
-	return Transform2D(0, Vector2.ONE * zoom, 0, safe.get_center() - PAGE * (.5 * zoom))
+# Keep the same 400:620 flight geometry and relative input on every screen.
+# Allow the frame to grow on tablets, but cap landscape scaling for readability.
+const FLIGHT := Rect2(-6,22,412,754)
+static func fit(safe: Rect2, flying := false) -> Transform2D:
+	var bounds := FLIGHT if flying else CONTENT
+	var ratio := safe.size / bounds.size
+	var zoom := minf(ratio.x,ratio.y)
+	return Transform2D(0,Vector2.ONE*zoom,0,safe.get_center()-bounds.get_center()*zoom)

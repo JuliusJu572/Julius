@@ -15,15 +15,13 @@ var bonus_p:Vector2
 var bonus_t=0.0
 var fan_center:Vector2
 var fan_hit=0.0
-var flash=0.0
-var center:Vector2
 
 func activate(a,id:int,p:Vector2,heading:float):
 	match id:
 		30:
 			charge=.8
 		31:
-			for i in 3:_send(p,heading+i*TAU/3,31)
+			for i in 3:_send(p,-PI/2+i*TAU/3,31)
 		32:
 			a.coins+=11 # +1 from the shared pickup reward
 			bonus_p=p
@@ -40,21 +38,47 @@ func activate(a,id:int,p:Vector2,heading:float):
 func _send(p:Vector2,angle:float,id:int):
 	waves.append({"p":p,"v":Vector2.from_angle(angle),"kind":id,"age":0.0,"hit":false})
 
+const Shell=preload("res://game/shell.gd")
+var shell_age=0.0
+var clouds_until=-1.0
+
 func guard(a):
-	if not a.buffs.has(33):return
+	if (a.shield<=0 and not a.buffs.has(33)) or a.buffs.has(14) or a.buffs.has(24) or a.safe>0:return
+	var radius=18.36 if a.level==0 else 22.71
+	if a.boss and a.boss.position.distance_squared_to(a.player)<pow(radius+a.boss.radius,2):
+		_absorb(a)
+		return
 	for dot in a.dots:
-		if dot.warm<=0 and a.player.distance_squared_to(dot.p)<41*41:
-			a.buffs.erase(33)
-			flash=.48
-			center=a.player
-			a.safe=maxf(a.safe,.55)
-			a.burst(center,86,GREEN)
-			a.sound.emit("hit")
+		if dot.warm<=0 and a.player.distance_squared_to(dot.p)<pow(radius+dot.core,2):
+			_absorb(a)
 			return
+
+func _absorb(a):
+	if a.buffs.has(33):
+		a.buffs.erase(33)
+		break_shell(a)
+	else:
+		a._hurt()
+
+func break_shell(a):
+	var radius=81.0 if a.level==0 else 81.32
+	a.safe=maxf(a.safe,.5 if a.level==0 else 1.)
+	a.burst(a.player,radius,GREEN)
+	a.pool(a.player,radius,2.4,33)
+	clouds_until=a.elapsed+2.4
+	a.sound.emit("shell_pop")
+
+func clear_path(a):
+	if clouds_until<=a.elapsed:return
+	for area in a.pools:
+		if area.kind!=33 or a.player.distance_squared_to(area.p)>pow(area.r+16,2):continue
+		for i in range(a.dots.size()-1,-1,-1):
+			var d=a.dots[i]
+			if d.p.distance_squared_to(area.p)<pow(area.r+d.core,2):a.destroy(i)
 
 func step(a,dt:float):
 	bonus_t-=dt
-	flash-=dt
+	shell_age+=dt
 	if charge>0:
 		charge-=dt
 		if charge<=0:
@@ -108,7 +132,7 @@ func step(a,dt:float):
 				fan_hit=.3
 
 func _width(id:int)->float:
-	return 62.0 if id==30 else (36.0 if id==31 else 10.0)
+	return 62.0 if id==30 else (47.0 if id==31 else 10.0)
 
 func draw(a):
 	if charge>0:
@@ -137,15 +161,6 @@ func draw(a):
 			var q=bonus_p+Vector2.from_angle(-PI*.8+i*PI*.1)*sin(t*PI)*64+Vector2.DOWN*t*t*85
 			if bonus_t>.18:a.glyph("coin",q,.76)
 		a.label("+12",bonus_p.x,bonus_p.y-40-24*(1-bonus_t),21,Color(INK,minf(1,4*bonus_t)),0,true)
-	if a.buffs.has(33):
-		for i in 4:
-			var start=i*PI/2+.18
-			a.draw_arc(a.player,38,start,start+1.2,18,GREEN,3,true)
-			a.disk(a.player+Vector2.from_angle(start+.6)*38,3,GOLD)
-	if flash>0:
-		var f=flash/.48
-		a.disk(center,86,Color(GREEN,.23*f))
-		a.draw_arc(center,84,0,TAU,80,Color(GREEN,f),4,true)
 	for tip in fans:
 		var v=fan_center.direction_to(tip)
 		for j in range(4,-1,-1):

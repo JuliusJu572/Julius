@@ -13,7 +13,7 @@ func _process(_dt):
 		game.preview=true
 		game.audio.configure(sound,sound)
 		game.data.vibrate=false
-		game.play(255,{"seed":7102})
+		game.play(255,{"seed":7103})
 	if frame==45:
 		game.change("play")
 		game.arena.begin_drag(finger)

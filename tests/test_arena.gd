@@ -37,7 +37,7 @@ func _empty() -> Arena:
 
 
 func _test_pickups() -> void:
-	_check(Arena.ITEMS.size() == 36, "item catalog")
+	_check(Arena.ITEMS.size() == 48, "item catalog")
 	for id in Arena.ITEMS.size():
 		var arena := _empty()
 		var found := []
@@ -60,6 +60,8 @@ func _test_pickups() -> void:
 				_check(arena.shield == 1, "shield")
 			23:
 				_check(arena.kills > 0 or not arena.buffs.is_empty() or not arena.pools.is_empty(), "surprise")
+			36,37,38,40,42,43,44,47:
+				_check(arena.picked_id==id and arena.picked_time>0, "pickup feedback")
 			_:
 				_check(arena.buffs.has(id), "timed item %d" % id)
 		for frame in 15:
@@ -84,19 +86,38 @@ func _test_collisions() -> void:
 	arena.step(TICK)
 	_check(arena.dots.size() == 1 and not arena.done, "near miss leaves both actors intact")
 	arena.dots.clear()
+	arena.spawn_cd = 10.0 # Keep the 2.4 s shield test free of unrelated spawns.
 	arena.shield = 1
+	var center: Vector2 = arena.player
 	arena.add_dot(arena.player, Vector2.ZERO, 0, 5.0)
 	arena.step(TICK)
-	_check(arena.shield == 0 and arena.safe > 0.0 and not arena.done, "shield broken")
+	_check(arena.shield == 0 and arena.safe > 0.0 and not arena.done and arena.hits == 1,
+		"shield broken")
+	_check(arena.pools.size() == 1 and arena.pools[0].kind == 33 and arena.pools[0].p == center,
+		"breaking a shield leaves a fixed clearing zone")
+	# Check the pilot's own immunity outside the green zone.
+	arena.target = center + Vector2(120, 0)
+	arena.step(TICK)
+	_check(arena.player == arena.target and arena.safe > 0.0, "leave the zone while protected")
 	arena.add_dot(arena.player, Vector2.ZERO, 0, 5.0)
 	arena.step(TICK)
-	_check(not arena.done and arena.dots.is_empty(), "post-hit protection")
-	arena.safe = 0.0
+	_check(not arena.done and arena.dots.is_empty() and arena.hits == 1, "post-hit protection")
+	arena.target = center
+	for frame in 135: arena.step(TICK)
+	_check(arena.player == center and arena.safe <= 0 and not arena.pools.is_empty(),
+		"the clearing zone outlasts the pilot's own immunity")
+	arena.add_dot(center, Vector2.ZERO, 0, 5.0)
+	arena.step(TICK)
+	_check(not arena.done and arena.dots.is_empty() and events.is_empty(),
+		"a new dot inside the active zone is cleared")
+	for frame in 9: arena.step(TICK)
+	_check(arena.pools.is_empty() and arena.safe <= 0, "shield zone expires after 2.4s")
 	arena.add_dot(arena.player, Vector2.ZERO, 0, 5.0)
 	arena.step(TICK)
 	var frozen: float = arena.elapsed
 	arena.step(TICK)
-	_check(arena.done and events == [false] and arena.elapsed == frozen, "one death, then frozen")
+	_check(arena.done and arena.hits == 2 and events == [false] and arena.elapsed == frozen,
+		"one death, then frozen")
 	arena.free()
 
 	arena = _empty()
@@ -199,7 +220,7 @@ func _test_endless() -> void:
 		arena.step(1.0 / 15)
 	_check(absf(arena.elapsed - 310.0) < TICK, "continuous real-time play")
 	_check(arena.record and not arena.done and not arena.exit_open, "endless high score")
-	_check(arena.dots.size() <= 155 and arena.director.visits>=3 and arena.director.victories>0, "bounded persistence")
+	_check(arena.dots.size() <= arena.emitter.DENSE_LIMIT and arena.director.visits>=3 and arena.director.victories>0, "bounded persistence")
 	arena.free()
 
 
@@ -234,11 +255,28 @@ func _test_campaign() -> void:
 			_check(arena.boss == null, "boss defeated before leaving %d" % level)
 		else:
 			_check(arena.elapsed >= arena.stage.time and arena.wave_number > 0, "timer and waves %d" % level)
-		arena.target = Vector2(arena.gate_x, 9)
-		for frame in 120:
+		# The station consumes drag samples for aiming and discards queued
+		# flight on dismount. Issue a fresh stroke once free to travel. A
+		# portal can also interrupt a stroke before it reaches the gate.
+		var free_ticks := 0
+		var mounted_ticks := 0
+		var portal_ticks := 0
+		while free_ticks < 120 and mounted_ticks < 540:
+			if arena.buffs.has(24):
+				mounted_ticks += 1
+			else:
+				if free_ticks % 3 == 0:
+					var delta: Vector2 = (Vector2(arena.gate_x, 9) - arena.target) / arena.sensitivity
+					arena.begin_drag(arena.player)
+					arena.drag_to(arena.player + delta, delta)
+					arena.end_drag()
+				free_ticks += 1
 			arena.step(TICK)
+			if arena.warped: portal_ticks += 1
 			if arena.done:
 				break
+		if mounted_ticks or portal_ticks:
+			print("Gate %d: %d mounted, %d redirects, %d flight ticks" % [level, mounted_ticks, portal_ticks, free_ticks])
 		_check(arena.done and events == [true], "gate %d" % level)
 		profile.reward(arena, true)
 		furthest = profile.data.cleared

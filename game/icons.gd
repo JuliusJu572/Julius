@@ -1,7 +1,10 @@
 extends RefCounted
-## The 36 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
+## The 48 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
 ## Render the curves at the actual display scale once, then reuse the textures.
-const COUNT := 36
+const COUNT := 48
+# The collection proof displays all marks at three sizes in one draw. Retain
+# those texture references until the canvas has submitted its commands.
+const CACHE_LIMIT := COUNT * 4
 const INK := "#1c263a"
 const HOT := "#f44334"
 const AMBER := "#ffb310"
@@ -195,6 +198,63 @@ static func _mark(id:int) -> String:
 				+ _path(AMBER,"M12 12L2.2 7.4Q4.1 2.7 11.7 1.5Z")
 				+ _path(INK,"M12 12L18.4 3.1L21.8 6.8Z"),2)
 			s += _dot(WHITE,12,12,3.7) + _dot(INK,12,12,2.6)
+		36: # A bent blade with dipped ends and a return arc.
+			s = _path(INK,"M2 15L10.1 4.1Q12 1.8 13.9 4.1L22 15Q22.5 18.6 18.7 18.5L12 11.7L5.3 18.5Q1.5 18.6 2 15Z")
+			s += _path(AMBER,"M5.1 12.7L10.7 5.3Q12 3.4 13.3 5.3L18.9 12.7L16.6 14.3L12 9.6L7.4 14.3Z")
+			s += _line(INK,1.9,"M8.7 20.5Q12.6 22 16.1 19.7")
+			s += _path(INK,"M11 17.2L5.8 19L8.7 22.7Z")
+		37: # Pipette with a single hanging ink drop.
+			s = _path(INK,"M13.6 5.1Q18.2 -.6 21.4 4.6Q22.8 7.5 18.5 10.3L19.5 11.7L17.7 13.6L10.1 6.1L12.1 4Z")
+			s += _path(INK,"M10.8 6L17.5 12.7L10 19.1H4.9V13.7Z")
+			s += _path(WHITE,"M11.5 8L15.5 12L9.3 17.1H6.9V14.7Z")
+			s += _path(PINK,"M10 11.6H15.8L9.7 17.7H6.2V15Z")
+			s += _path(PINK,"M15.4 15.2Q9.5 22.7 15.4 22.7Q21.3 22.7 15.4 15.2Z")
+		38: # Two halves part beneath a blue zipper pull.
+			s = _path(INK,"M6.7 2H10.3V11L5.7 20.4L2.8 17.6L6.7 10.1ZM13.7 2H17.3V10.1L21.2 17.6L18.3 20.4L13.7 11Z")
+			s += _line(INK,1.9,"M10 3.3H12.4M12 6H15M10 8.7H13")
+			s += _path(WHITE,"M6.9 8H17.1L16 21H8Z")
+			s += _path(BLUE,"M7.7 9H16.3L15.4 20Q15 22.8 12 22.8Q9 22.8 8.6 20Z")
+			s += _line(WHITE,2.3,"M12 15.4V19")
+		39: # Pink beveled eraser in a dark sleeve.
+			s = _rotate(_path(PINK,"M4 6H20Q22 6 22 8V16Q22 18 20 18H4Q2 18 2 16V8Q2 6 4 6Z")
+				+ _path("#b91a51","M2 14H22V16Q22 18 20 18H4Q2 18 2 16Z")
+				+ _path(WHITE,"M9 6H18V18H9Z")
+				+ _path(INK,"M10 6H17V18H10Z"),-42)
+		40: # Five overlapping petals, outlined center and leaf.
+			s = _radial(_dot(PINK,12,5.4,4.6),5)
+			s += _dot(INK,12,12,5.8) + _dot(GOLD,12,12,3.4)
+			s += _path(MINT,"M13 21.7Q12 14.5 22.8 13.3Q21.9 21.7 13 21.7Z")
+		41: # Bolt in negative space below a charcoal cloud.
+			s = _path(INK,"M5.4 14.7C0 14.7 .2 7.3 5.6 7.3C6 0 16.8 0 17.8 7Q23 7 22.9 11Q22.6 14.7 18.9 14.7Z")
+			s += _path(WHITE,"M9.3 8.6H17.4L14.7 12H19L9 22.4L10.4 16H6Z")
+			s += _path(AMBER,"M10.2 9.6H15.5L12.9 13.2H16.8L8.2 23L10.5 16.6H6.8Z")
+		42: # Three floating soap bubbles with crescent reflections.
+			s = _dot(BLUE,8.1,13.7,7.2) + _dot(CYAN,16.3,6.7,5.2)
+			s += _dot(WHITE,8.1,13.7,4.3) + _dot(WHITE,16.3,6.7,2.5)
+			s += _dot(CYAN,18.9,16.1,3.3)
+			s += _line(WHITE,1.6,"M3.5 12.5Q4.2 10 6.2 9.5")
+		43: # Shutter and viewfinder.
+			s = _path(INK,"M3.8 6H7.4L9 3.3H15L16.6 6H20Q22.1 6 22.1 8V16.8Q22.1 19.4 19.6 19.4H4.4Q1.9 19.4 1.9 16.8V8Q1.9 6 3.8 6Z")
+			s += _dot(WHITE,12,12.4,5.5) + _dot(BLUE,12,12.4,3.7)
+			s += _dot(WHITE,10.7,11,1.15) + _dot(HOT,18.9,8.9,1.35)
+		44: # Two strands exchange places, woven over and under.
+			s = _rotate(_line(INK,1.45,"M7 4.6H17M8 7.4H16M8 16.6H16M7 19.4H17")
+				+ _line(CYAN,3.6,"M6.9 4C6.9 13 17.1 11 17.1 20")
+				+ _line(WHITE,5.2,"M17.1 4C17.1 13 6.9 11 6.9 20")
+				+ _line(VIOLET,3.5,"M17.1 4C17.1 13 6.9 11 6.9 20"),36)
+		45: # A thumbtack in profile. Expose the tip below its brim.
+			s = _rotate(_path(INK,"M10.2 13H13.8L12.6 22.8L11.4 23Z")
+				+ _path(HOT,"M6 2H18V5.8H16V10Q20.2 11.8 20.2 15.4H3.8Q3.8 11.8 8 10V5.8H6Z")
+				+ _path("#ab203b","M5.3 12H18.7L20.2 15.4H3.8Z")
+				+ _path(WHITE,"M9.4 6H11.4V10H9.4Z"),36)
+		46: # A hinged paper ruler with high-contrast ticks.
+			s = _rotate(_path(BLUE,"M4 4H20V9.8H9.8V20H4Z")
+				+ _path(INK,"M12.4 4H14.1V7H12.4ZM16.4 4H18V7H16.4ZM4 12.4H7V14.1H4ZM4 16.4H7V18H4Z")
+				+ _dot(INK,7,7,3.9) + _dot(AMBER,7,7,1.9),-8)
+		47: # Asymmetric comet with three flame tongues.
+			s = _path(HOT,"M3.4 9.8L13.4 .6L11.7 5.6L20.5 3.5L17.7 10.8L23 9.6L14.8 19.8C8.1 26.2 -1.8 17.3 3.4 9.8Z")
+			s += _path(AMBER,"M5.3 12.6L15.9 8.4L12.7 18.8Z")
+			s += _dot(INK,9,15,5.3) + _dot(GOLD,9,15,3.1)
 	return s
 
 
@@ -216,6 +276,6 @@ static func draw(canvas:Node2D, id:int, p:Vector2, radius:float) -> void:
 	if not _cache.has(key):
 		var source := rasterize(id,side)
 		if source==null:return
-		if _cache.size()>=120:_cache.erase(_cache.keys()[0])
+		if _cache.size()>=CACHE_LIMIT:_cache.erase(_cache.keys()[0])
 		_cache[key]=ImageTexture.create_from_image(source)
 	canvas.draw_texture_rect(_cache[key],Rect2(p-Vector2.ONE*radius, Vector2.ONE*diameter),false)

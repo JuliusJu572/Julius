@@ -343,6 +343,175 @@ func test_live_schedule() -> void:
 		a.free()
 
 
+func trial(shape: int, phrase := 0) -> Arena:
+	var a := Arena.new()
+	root.add_child(a)
+	a.setup(0, 0, {"seed":177,"practice_pattern":shape,"phrase":phrase}, Profile.new().data)
+	a.paint.enabled = false
+	a.safe = 300
+	return a
+
+
+func test_catalog() -> void:
+	var names := {}
+	var sizes := [14,20,15,10,1,12,66,51,42,36,32,24,20,26,60,51,44,55,54,30]
+	var counts := [3,2,3,4,90,20,3,2,2,3,3,4,4,3,3,3,3,3,2,4]
+	for column in [Emitter.TITLES, Emitter.PACE, Emitter.RATINGS, Emitter.TIMES]:
+		check(column.size() == 20, "catalog column covers all twenty sources")
+	check(Emitter.Shape.size() == 20, "twenty distinct enum values")
+	for shape in 20:
+		var title: String = Emitter.TITLES[shape]
+		check(not title.is_empty() and not names.has(title), "unique shape name %s" % title)
+		names[title] = true
+		check(Emitter.RATINGS[shape] in [1,2,3] and Emitter.PACE[shape].length() in [2,3,4],
+			"catalog rating and pace for %s" % title)
+		var a := trial(shape)
+		var e = a.emitter
+		advance(a, 40)
+		check(e.marker == Vector2(200,132) and a.dots.is_empty(), "advance notice for %s" % title)
+		advance(a, 110)
+		check(e.issued == 1 and e.fired == 0 and e.pattern == shape and a.dots.size() == 1,
+			"practice selection and minimum charge for %s" % title)
+		var peak := 0
+		var beats := 0
+		var complete := true
+		var point_source := true
+		for frame in 474:
+			a.step(DT)
+			peak = maxi(peak, a.dots.size())
+			if e.fired == beats: continue
+			beats += 1
+			var children := a.dots.filter(func(d): return d.has("volley") and d.age < DT+.0001)
+			if beats == 1 or (shape >= Emitter.Shape.GAP and shape != Emitter.Shape.WORDS):
+				complete = complete and children.size() == sizes[shape]
+			if shape >= Emitter.Shape.GAP:
+				for d in children:
+					var from: Vector2 = d.p - d.v * DT * a.pressure
+					point_source = point_source and from.distance_to(e.source.p) < .001
+		check(complete and beats == counts[shape], "whole volleys on schedule for %s" % title)
+		check(point_source, "no offset from shared point for %s" % title)
+		check(peak <= Emitter.DENSE_LIMIT and e.source.is_empty() and e.issued == 1,
+			"bounded population and expiry for %s" % title)
+		a.free()
+
+
+func test_gap_and_words() -> void:
+	var gap := trial(Emitter.Shape.GAP)
+	var e = gap.emitter
+	advance(gap, 122)
+	for beat in 3:
+		var rays: PackedVector2Array = e._velocities()
+		var axis := Vector2.from_angle(e.previous_gap+beat*.52)
+		check(rays.size() == 66 and Array(rays).all(func(v): return absf(v.length()-115)<.01),
+			"one regular 66-dot front")
+		var clear := true
+		for v in rays:
+			if absf(axis.angle_to(v)) < .34: clear = false
+		check(clear and absf(axis.angle_to(rays[0])-.3443)<.001, "real traversable opening shifts by .52 rad")
+		advance(gap, 60 if beat == 0 else 68)
+	check(e.fired == 3 and e.featured & 1, "three rotating gap fronts")
+	gap.free()
+
+	var interrupted := trial(Emitter.Shape.WORDS)
+	advance(interrupted, 205)
+	var first_count := children_of(interrupted,1).size()
+	interrupted.burst(interrupted.emitter.source.p, 2, interrupted.MINT)
+	check(interrupted.emitter.source.is_empty() and interrupted.dots.size() == first_count,
+		"the first line survives a direct source hit")
+	advance(interrupted, 75)
+	check(interrupted.emitter.fired == 1, "no second word after interruption")
+	interrupted.free()
+
+	for phrase in Emitter.Letters.PHRASES.size():
+		var a := trial(Emitter.Shape.WORDS, phrase)
+		advance(a, 173)
+		var words: Array = Emitter.Letters.PHRASES[phrase]
+		var owner: int = a.emitter.source.source
+		var formation := children_of(a,owner)
+		check(a.emitter.last_word == words[1] and formation.size() == Emitter.Letters.pixels(words[1]).size(),
+			"bottom line %s" % words[1])
+		var palette:={}
+		var pixels:=Emitter.Letters.pixels(words[1])
+		var consistent:=true
+		for i in formation.size():
+			var column:=int((pixels[i].x+2*words[1].length()-1)/4)
+			consistent=consistent and palette.get_or_add(column,formation[i].col)==formation[i].col
+		check(consistent and palette.size()==words[1].length(),"each letter has one ink color")
+		advance(a, 86)
+		var next := children_of(a,owner).filter(func(d): return d.has("unfold"))
+		check(a.emitter.last_word == words[0] and next.size() == Emitter.Letters.pixels(words[0]).size(),
+			"top line %s" % words[0])
+		check(formation.all(func(d): return d.v == Vector2(0,92) and not d.has("unfold")),
+			"first line has finished opening and drifts vertically")
+		advance(a, 22)
+		a.burst(a.emitter.source.p, 3, a.MINT)
+		advance(a, 65)
+		var top_y:float=next.map(func(d):return d.p.y).max()
+		var bottom_y:float=formation.map(func(d):return d.p.y).min()
+		check(top_y+10<bottom_y,"both lines readable top to bottom for %s"%words[0])
+		check(next.all(func(d): return a.dots.has(d) and d.v == Vector2(0,92) and not d.has("unfold")),
+			"the second line opens after its source is gone")
+		a.free()
+
+
+func test_changing_pace() -> void:
+	for shape in range(Emitter.Shape.ROSE, Emitter.Shape.METEOR+1):
+		var a := trial(shape)
+		var e = a.emitter
+		advance(a, 182)
+		var owner: int = e.source.source
+		var first := children_of(a, owner)
+		var shot: Dictionary = first[0]
+		if shape == Emitter.Shape.ROSE:
+			# Use the outermost point of the downward petal.
+			shot = first[7]
+		var base: Vector2 = shot.pulse
+		check(first.all(func(d): return d.motif == shape and d.volley == owner), "individual clocks for %d"%shape)
+		a.destroy(a.dots.find(e.source))
+		check(e.source.is_empty() and a.dots.size() == first.size(), "targeting only the source for %d"%shape)
+		var trace := []
+		var positions := []
+		var start: float = shot.age
+		for frame in 105:
+			a.step(DT)
+			trace.append(shot.v.length()/base.length())
+			positions.append(shot.p)
+		check(a.dots.has(shot) and e.fired == 1, "surviving timed shot with no new volley %d"%shape)
+		match shape:
+			Emitter.Shape.ROSE:
+				check(trace[63] == 0 and trace[75] == 0 and positions[63] == positions[75] and trace[85]>1.6,
+					"the rose halts, then bursts outward")
+			Emitter.Shape.CLOVER:
+				check(trace[0]>1.5 and trace[53]<trace[0] and trace[104]<.7, "fast entry and gentle coast")
+			Emitter.Shape.BUTTERFLY:
+				check(trace[2]>1.2 and trace[14]<.6 and trace[25]>1.14 and trace[51]<.6,
+					"distinct flapping double beat")
+			Emitter.Shape.PLUM:
+				check(trace[0]<.5 and trace[61]>.9 and trace[104]>1.35, "smooth acceleration")
+			Emitter.Shape.LOTUS:
+				check(trace[0]>1.2 and trace[41]<.6 and trace[58]>1.4 and trace[69]<.6,
+					"alternating long and short expansion")
+				check(first[27].lane == 1 and first[0].lane == 0,"two interleaved timers")
+			Emitter.Shape.METEOR:
+				check(trace[0]<.8 and trace[90]>1.06 and Emitter._pace(shape,1.0,3)>1.46,
+					"each shower starts its sprint earlier")
+		check(start < .16, "traced from the initial expansion")
+		a.free()
+
+	# Stopping affects velocity only. A frozen bead is still dangerous.
+	var stopped := trial(Emitter.Shape.ROSE)
+	advance(stopped, 182)
+	var target: Dictionary = children_of(stopped,1)[7]
+	stopped.destroy(stopped.dots.find(stopped.emitter.source))
+	advance(stopped, 66)
+	stopped.safe = 0
+	stopped.player = target.p
+	stopped.target = target.p
+	stopped.step(DT)
+	check(target.v == Vector2.ZERO and stopped.done and stopped.hits == 1, "stationary petals can still kill")
+	stopped.free()
+
+
 func _run() -> void:
 	test_schedule()
 	test_destroyed_source()
@@ -351,5 +520,8 @@ func _run() -> void:
 	test_warning()
 	test_streams()
 	test_live_schedule()
+	test_catalog()
+	test_gap_and_words()
+	test_changing_pace()
 	print("Endless emitter: %d checks, %d errors." % [checks, errors])
-	quit(1 if errors or checks < 119 else 0)
+	quit(1 if errors or checks < 337 else 0)

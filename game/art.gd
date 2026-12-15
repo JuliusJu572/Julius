@@ -75,20 +75,111 @@ func sparkle(p:Vector2,r:float,c:Color):
 	for i in 8: pts.append(p+Vector2.from_angle(PI*i/4.0)*r*(0.29 if i%2 else 1.0))
 	poly(pts,c)
 
+# The nose points along +X. Keep one unbroken silhouette under the folds,
+# so rotating at the smallest size never opens a white seam down the keel.
+static var _planes: Dictionary = {}
+
+
+static func _paper_cut(port: Array, light: Color, shade: Color, folds: Array) -> Dictionary:
+	var outline := PackedVector2Array(port)
+	var wing := PackedVector2Array([port.front(),port.back()])
+	for i in range(port.size()-2,0,-1):
+		var point: Vector2 = port[i] * Vector2(1,-1)
+		wing.append(point)
+		outline.append(point)
+	var panels := [[outline,light],[wing,shade]]
+	for fold in folds:
+		panels.append([PackedVector2Array(fold[0]),fold[1]])
+	var rim := outline.duplicate()
+	rim.append(outline[0])
+	return {"panels":panels, "rim":rim, "edge":Color(light,.8)}
+
+
+static func _plane_mesh(id:int) -> Dictionary:
+	match id:
+		1: # Pico. Clipped mint wings on a short kite.
+			var nose := Vector2(1.07,0)
+			var shoulder := Vector2(-.09,-.84)
+			var tip := Vector2(-.62,-.60)
+			var keel := Vector2(-.87,0)
+			return _paper_cut([nose,shoulder,tip,Vector2(-.47,-.21),keel],
+				Color("0ab890"), Color("09585a"), [
+				[[nose,shoulder,tip],Color("59d8a7")],
+				[[nose,Vector2(-.62,.60),Vector2(-.09,.84)],Color("058879")]])
+		2: # Flash. A long golden point and a lightning cut in each wing.
+			var nose := Vector2(1.24,0)
+			var peak := Vector2(-.14,-.85)
+			var root := Vector2(-.22,-.38)
+			var tip := Vector2(-.97,-.54)
+			return _paper_cut([nose,peak,root,tip,Vector2(-.62,0)],
+				Color("ef9204"), Color("764010"), [
+				[[nose,peak,root],Color("ffcb14")],
+				[[nose,Vector2(-.22,.38),Vector2(-.14,.85)],Color("e27707")],
+				[[root,tip,Vector2(-.20,-.18)],Color("ffcd2a")]])
+		3: # Ember. A narrow amber flame between two vermilion tails.
+			var nose := Vector2(1.12,0)
+			var tip := Vector2(-.88,-.78)
+			var vent := Vector2(-.38,-.26)
+			var tail := Vector2(-1.10,0)
+			return _paper_cut([nose,Vector2(.01,-.62),tip,vent,tail],
+				Color("ff6433"), Color("a92e25"), [
+				[[nose,tip,vent],Color("e73a22")],
+				[[nose,vent,tail],Color("ffc228")],
+				[[nose,tail,Vector2(-.38,.26)],Color("ff8122")]])
+		4: # Echo. The back chevron repeats the outline of the leading one.
+			var nose := Vector2(1.14,0)
+			var wing := Vector2(-.03,-.94)
+			var root := Vector2(-.03,-.46)
+			var tip := Vector2(-.86,-.80)
+			var ridge := Vector2(.49,0)
+			return _paper_cut([nose,wing,root,tip,Vector2(-.48,0)],
+				Color("7742d2"), Color("382573"), [
+				[[nose,wing,root,ridge],Color("a776ff")],
+				[[nose,ridge,Vector2(-.03,.46),Vector2(-.03,.94)],Color("613bd0")],
+				[[root,tip,Vector2(-.10,0)],Color("9760ff")]])
+		5: # Atlas. Chamfered shield shoulders and two reinforced cuffs.
+			var nose := Vector2(1.07,0)
+			var joint := Vector2(.30,-.72)
+			var tip := Vector2(-.43,-.86)
+			var foot := Vector2(-.79,-.53)
+			return _paper_cut([nose,joint,tip,foot,Vector2(-.49,0)],
+				Color("2864dc"), Color("153775"), [
+				[[nose,joint,tip,foot],Color("448fff")],
+				[[joint,tip,foot],Color("91cdff")],
+				[[Vector2(.30,.72),Vector2(-.79,.53),Vector2(-.43,.86)],Color("246be9")]])
+		6: # Nova. A five-point folded star with a long forward ray.
+			var nose := Vector2(1.29,0)
+			var joint := Vector2(.16,-.32)
+			var ray := Vector2(-.09,-1.03)
+			var root := Vector2(-.35,-.47)
+			var tip := Vector2(-.91,-.66)
+			return _paper_cut([nose,joint,ray,root,tip,Vector2(-.53,0)],
+				Color("ed397f"), Color("982357"), [
+				[[nose,joint,ray,Vector2(-.15,0)],Color("ff76a9")],
+				[[Vector2(-.15,0),Vector2(-.09,1.03),Vector2(.16,.32)],Color("e9387c")],
+				[[Vector2(-.15,0),root,tip],Color("ba165b")]])
+		7: # Void. Swept ink wings with a hollow diamond fold at the center.
+			var nose := Vector2(1.13,0)
+			var joint := Vector2(.03,-.48)
+			var tip := Vector2(-.87,-1.00)
+			var cut := Vector2(-.40,-.32)
+			return _paper_cut([nose,joint,Vector2(-.37,-.88),tip,cut,Vector2(-.82,0)],
+				Color("3e466a"), Color("191c36"), [
+				[[joint,Vector2(-.37,-.88),tip,cut],Color("6d74a5")],
+				[[Vector2(.40,0),Vector2(-.14,-.19),Vector2(-.48,0),Vector2(-.14,.19)],Color("e0eaff")]])
+		_: # Julius. Original two-tone dart and its shallow tail notch.
+			return _paper_cut([Vector2(1.13,0),Vector2(-.83,-.78),Vector2(-.48,0)],
+				Color("1c5360"),Color("203f51"),[])
+
+
 func plane(p:Vector2,size:float,angle:float,id:int):
-	# Narrow, dark teal arrow with a shallow open tail. Draw the silhouette
-	# as one path so the two halves never expose a bright seam on rotation.
-	var ink=Color("1c5360") if id==0 else LIVERY[id].darkened(.32)
-	var fold=Color("203f51") if id==0 else INK
-	var half=[.78,.72,.69,.81,.82,.87,.78,.85][id]
-	var nose=Vector2(1.13,0)
-	var notch=Vector2(-.48,0)
-	var left=Vector2(-.83,-half)
-	var right=Vector2(-.83,half)
+	if size<=0:return
+	var key:=clampi(id,0,7)
+	if not _planes.has(key): _planes[key]=_plane_mesh(key)
+	var craft:Dictionary=_planes[key]
 	draw_set_transform(p,angle,Vector2.ONE*size)
-	poly([nose,left,notch,right],ink)
-	poly([nose,notch,right],fold)
-	path([nose,left,notch,right,nose],Color(ink,.8),minf(.11,.88/size))
+	for patch in craft.panels:draw_colored_polygon(patch[0],patch[1])
+	draw_polyline(craft.rim,craft.edge,minf(.11,.88/size),true)
 	draw_set_transform(Vector2.ZERO)
 
 func glyph(kind:String,p:Vector2,sc:=1.0,c:=INK):

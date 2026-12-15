@@ -1,6 +1,26 @@
 extends RefCounted
 ## One fixed, breakable source. Every child is an ordinary arena dot.
-enum Shape { RING, STAR, SURF, PULSE, SPIRAL, CROSS }
+enum Shape { RING, STAR, SURF, PULSE, SPIRAL, CROSS, GAP, WORDS, BLOOM, HEART, DIAMOND, PINWHEEL, GATE, HOURGLASS,
+	ROSE, CLOVER, BUTTERFLY, PLUM, LOTUS, METEOR }
+const Letters=preload("res://game/letters.gd")
+const TITLES=["圆环","五角星","海浪","脉冲","单螺旋","双十字","缺口同心圆","字母来信","六瓣花","心跳",
+	"方钻","纸风车","游动闸门","沙漏","四叶玫瑰","三叶草","双环蝶","五瓣梅","波纹莲","流星雨"]
+const RATINGS=[1,1,1,2,2,3,3,2,2,2, 2,2,2,1,3,2,2,2,3,3]
+const PACE=["等速","交错","起伏","忽快忽慢","连发","断续","移位","展开下落","错瓣","三拍",
+	"转角","四拍","换道","对开","急停冲刺","快进慢出","双拍","渐快","长短拍","逐阵加速"]
+const DENSE_LIMIT=272
+const Rhythm=preload("res://game/pattern_tempo.gd")
+var rhythm:=0
+var variants:=RandomNumberGenerator.new()
+var density := 1
+var practice=-1
+var phrase=-1
+var previous=-1
+var letter_index=0
+var repeat_phrase=false
+var previous_gap=0.0
+var last_word=""
+var featured=0
 
 const FIRST := 14.0
 const PERIOD := 22.0
@@ -10,7 +30,12 @@ const TIMES := [
 	[1.2, 3.35, 5.5],
 	[1.2, 4.2],
 	[1.2, 3.15, 5.10],
-	[1.2, 2.02, 4.40, 5.22]
+	[1.2, 2.02, 4.40, 5.22],
+	[],[],[.85,1.98,3.11],[.83,2.22],
+	[.9,3.5],[.85,2.5,4.15],[.78,2.08,3.38],[.86,1.52,2.18,2.84],
+	[.84,1.92,3.0,4.08],[.83,2.16,3.49],
+	[.96,3.37,5.78],[.9,3.02,5.14],[.92,2.85,4.78],[.88,3.28,5.68],
+	[.96,3.68],[.9,1.84,2.78,3.72]
 ]
 const LIMIT := 155
 const RED := Color("ee4936")
@@ -27,6 +52,8 @@ func schedule_live(value: int):
 	live=true
 	next_at=INF
 	schedule.seed=value^0x77b11
+	variants.seed=value^0x584ba
+	letter_index=posmod(value,Letters.PHRASES.size())
 
 
 func _opportunity(a):
@@ -35,11 +62,17 @@ func _opportunity(a):
 	clock+=5
 	if not source.is_empty() or next_at<INF: return
 	var odds := 4 if t<100 else (3 if t<150 else 2)
-	if schedule.randi_range(1,odds)!=1: return
+	# Show each signature formation once during the opening minute if
+	# the director has not already picked it naturally.
+	var spotlight=-1
+	if t>=30 and t<75 and (featured&1)==0:spotlight=Shape.GAP
+	elif t>=45 and t<75 and (featured&2)==0:spotlight=Shape.WORDS
+	if schedule.randi_range(1,odds)!=1 and spotlight<0:return
 	var pool := 22 if t<100 else (20 if t<150 else (18 if t<200 else 16))
 	var draw := schedule.randi_range(0,pool-1)
-	if draw==13: return
-	pattern = [Shape.SPIRAL,Shape.RING,Shape.SURF,Shape.CROSS,Shape.STAR,Shape.PULSE][draw%6]
+	if draw==13 and spotlight<0:return
+	pattern=spotlight if spotlight>=0 else schedule.randi_range(0,Shape.size()-1)
+	if pattern==previous and spotlight<0:pattern=(pattern+1)%Shape.size()
 	next_at=a.elapsed+2.0
 
 var next_at := FIRST
@@ -58,7 +91,7 @@ func step(a, dt: float) -> void:
 	if a.elapsed < _pulse_until:
 		for d in a.dots:
 			if d.has("pulse"):
-				d.v = d.pulse * (1.0 + .57 * cos(d.age * TAU / 1.18))
+				d.v = d.pulse * _pace(d.motif, d.age, d.lane)
 	if a.level != 0 or a.practice_item >= 0 or a.boss or a.director.pending or a.director.breathe > 0:
 		if not source.is_empty(): _retire(a)
 		marker = Vector2.INF
@@ -92,93 +125,297 @@ func step(a, dt: float) -> void:
 		fired += 1
 
 
+# Space the bursts, including the longer rest in each cross. Three modes
+# still fit the same three-second stream. Keep the initial warning intact.
+const SPIRAL_RATES := [22.0,30.0,36.0]
+const CROSS_RATES := [10.0,12.0,15.0]
+const CROSS_ROWS := [
+	[0,1,2, 8,9,10, 16,17,18, 24,25,26],
+	CROSS_BEATS,
+	[0,1,2,3, 8,9,10,11, 16,17,18,19, 24,25,26,27, 32,33,34,35, 40,41,42,43]
+]
+
 func _next_shot() -> float:
+	var mode := clampi(density,0,2)
 	if pattern == Shape.SPIRAL:
-		return CHARGE + fired / 30.0 if fired < SPIRAL_COUNT else INF
+		var rate: float = SPIRAL_RATES[mode]
+		return CHARGE + fired / rate if fired < rate * 3 else INF
 	if pattern == Shape.CROSS:
-		return CHARGE + CROSS_BEATS[fired] / 12.0 if fired < CROSS_BEATS.size() else INF
-	return TIMES[pattern][fired] if fired < TIMES[pattern].size() else INF
+		var row: Array = CROSS_ROWS[mode]
+		return CHARGE + row[fired] / CROSS_RATES[mode] if fired < row.size() else INF
+	var times: Array = TIMES[pattern]
+	if fired >= times.size(): return INF
+	if mode == 1 or fired == 0: return times[fired]
+	return times[0] + (times[fired] - times[0]) * (1.16 if mode == 0 else .86)
+
+
+# The source can disappear at any time. Each point carries its own initial
+# vector, score and beat. No per-frame allocations or lists of dead children.
+static func _pace(shape: int, age: float, lane: int) -> float:
+	match shape:
+		Shape.PULSE:
+			return 1.0 + .57 * cos(age * TAU / 1.18)
+		Shape.ROSE:
+			if age < 1.02: return 1.0
+			if age < 1.42: return 0.0
+			return 1.62 - .63*smoothstep(1.85,2.3,age)
+		Shape.CLOVER:
+			return 1.55 - .88*smoothstep(0,1.65,age)
+		Shape.BUTTERFLY:
+			var t := fmod(age,1.28)
+			return .53 + .88*maxf(0,1-absf(t-.15)/.15) + .72*maxf(0,1-absf(t-.54)/.19)
+		Shape.PLUM:
+			return .48 + .96*smoothstep(.21,2.1,age)
+		Shape.LOTUS:
+			var beat := fmod(age + lane*.72,1.44)
+			if beat < .65: return 1.28
+			return 1.46 if beat > .97 and beat < 1.18 else .52
+		Shape.METEOR:
+			var begin := .72 - lane*.13
+			return .72 + (.36 + .15*lane)*smoothstep(begin,begin+.6,age)
+	return 1.0
+
+
+# Both ends of a rose petal meet at the source. Omit the shared endpoints
+# and redistribute points toward the stalk to keep the tip from clumping.
+func _petals(points: PackedVector2Array, count: int, steps: int, span: float, base: float) -> void:
+	# An even step count keeps each petal tip present in every mode.
+	steps += 4 * (clampi(density,0,2)-1)
+	var rotation := (fired * PI / count) + PI/2
+	for k in count:
+		var axis := rotation + k * TAU / count
+		for j in range(1,steps):
+			var u := float(j)/steps
+			u -= .042*sin(TAU*u)
+			var angle := axis + (u-.5) * span
+			var r := base + (112.0-base)*sin(PI*u)
+			points.append(Vector2.from_angle(angle)*r)
 
 
 func _plan(a) -> void:
-	if not live: pattern = issued % Shape.size()
-	_down = 1.0 if a.player.y >= 310 else -1.0
+	if live:
+		var choice:=Rhythm.roll(variants,a.elapsed)
+		rhythm=choice.x
+		density=choice.y
+	if practice>=0:pattern=practice
+	elif not live: pattern = issued % Shape.size()
+	_down = 1.0 if live or practice>=0 or a.player.y >= 310 else -1.0
 	var side := 1.0 if a.player.x < 200 else -1.0
 	var x := 200.0 + side * (32.0 if pattern == Shape.SURF else 77.0)
 	var y := 310.0 - _down * (193.0 if pattern == Shape.SURF else 148.0)
 	marker = Vector2(schedule.randf_range(114,275),schedule.randf_range(62,159)) if live else Vector2(x,y)
+	if practice>=0:marker=Vector2(200,132)
+	if pattern==Shape.WORDS:marker.x=clampf(marker.x,174,226)
 
 
 func _spawn(a) -> void:
 	issued += 1
+	previous=pattern
+	if pattern==Shape.GAP:
+		featured|=1
+		previous_gap=marker.angle_to_point(a.player)+.4
+	if pattern==Shape.WORDS:
+		featured|=2
+		phrase=letter_index%Letters.PHRASES.size()
+		if not repeat_phrase:letter_index+=1
 	a.add_dot(marker, Vector2.ZERO, 0, 9.6, LIFE + 1.0)
 	source = a.dots.back()
 	source.source = issued
 	source.col = a.COLORS[issued % a.COLORS.size()]
 	fired = 0
 	_born = a.elapsed
-	next_at = INF if live else _born + PERIOD
+	next_at = INF if live else _born + (10.5 if practice>=0 else PERIOD)
 
 
 func _velocities() -> PackedVector2Array:
+	var delta := clampi(density,0,2)-1
 	var points := PackedVector2Array()
 	match pattern:
 		Shape.RING:
-			for i in 14:
-				points.append(Vector2.from_angle(i * TAU / 14 + fired * .21) * 91)
+			var count := 14 + 4*delta
+			for i in count:
+				points.append(Vector2.from_angle(i * TAU / count + fired * .21) * 91)
 		Shape.STAR:
 			for i in 10:
 				var angle := -PI / 2 + i * TAU / 10 + fired * PI / 5
 				var p := Vector2.from_angle(angle) * (51 if i%2 else 111)
 				var q := Vector2.from_angle(angle + TAU / 10) * (111 if i%2 else 51)
 				points.append(p)
-				points.append((p + q) * .5)
+				if delta == 0: points.append((p + q) * .5)
+				elif delta > 0:
+					points.append(p.lerp(q,1./3))
+					points.append(p.lerp(q,2./3))
 		Shape.SURF:
-			for i in range(-7, 8):
-				var height := 94.0 + 17.0 * sin(i * PI / 4 + fired * PI)
-				points.append(Vector2(i * 12, height * _down))
+			var reach := 7 + 2*delta
+			for i in range(-reach, reach+1):
+				var x := i * 7.0 / reach
+				var height := 94.0 + 17.0 * sin(x * PI / 4 + fired * PI)
+				points.append(Vector2(x * 12, height * _down))
 		Shape.PULSE:
-			for i in 10:
-				points.append(Vector2.from_angle(i * TAU / 10 + (fired%2) * PI / 10) * 92)
+			var count := 10 + 2*delta
+			for i in count:
+				points.append(Vector2.from_angle(i * TAU / count + (fired%2) * PI / count) * 92)
 		Shape.SPIRAL:
 			# About 1.35 turns at radius 165. The outer beads separate naturally.
-			points.append(Vector2.from_angle(fired * TAU * .06) * 193.24)
+			# Preserve the winding rate while changing the bead spacing.
+			var turn: float = [.08,.06,.05][delta+1]
+			points.append(Vector2.from_angle(fired * TAU * turn) * 193.24)
 		Shape.CROSS:
-			var beat: int = CROSS_BEATS[fired]
+			var beat: int = CROSS_ROWS[delta+1][fired]
 			# Two counter-rotating crosses coincide every tenth beat.
 			for arm in 4:
 				var angle := arm * PI / 2
 				points.append(Vector2.from_angle(angle + deg_to_rad(beat * 5.4)) * 193.24)
 				if beat % 10 != 0:
 					points.append(Vector2.from_angle(angle - deg_to_rad(beat * 3.6)) * 193.24)
-			# Sample the finer ten-way spray only on the alternate group heads.
+			# Keep the finer spray on alternate group heads only.
 			if beat % 16 == 0:
-				for i in 10:
-					var v := Vector2.from_angle(i * TAU / 10 + deg_to_rad(beat * 3.6)) * 193.24
+				var count := 10 + 4*delta
+				for i in count:
+					var v := Vector2.from_angle(i * TAU / count + deg_to_rad(beat * 3.6)) * 193.24
 					var clear := true
 					for other in points:
 						if v.distance_squared_to(other) < 32 * 32: clear = false
 					if clear: points.append(v)
+		Shape.GAP:
+			# Retain a continuous opening of at least 33 degrees.
+			var gap=previous_gap+fired*.52
+			var slots := 73 + 14*delta
+			var edge := 5 if delta < 0 else 4
+			for i in range(edge, slots-edge+1):
+				points.append(Vector2.from_angle(gap+TAU*i/slots)*115)
+		Shape.BLOOM:
+			var count := 42 + 12*delta
+			for i in count:
+				var t=i*TAU/count
+				points.append(Vector2.from_angle(t+fired*PI/6)*(80+26*cos(6*t)))
+		Shape.HEART:
+			var count := 36 + 8*delta
+			for i in count:
+				var t=i*TAU/count
+				var y=13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)
+				points.append(Vector2(16*pow(sin(t),3),-y)*5.9)
+		Shape.DIAMOND:
+			var edge := 8 + 2*delta
+			for i in 4:
+				var tip=Vector2.UP.rotated(i*PI/2+fired*PI/4)*116
+				for j in edge:points.append(tip.lerp(tip.rotated(PI/2),float(j)/edge))
+		Shape.PINWHEEL:
+			var length := 6 + 2*delta
+			for i in 4:
+				for j in length:
+					var u := j*5./(length-1)
+					points.append(Vector2.from_angle(i*PI/2+.18*u+fired*.37)*(39+15*u))
+		Shape.GATE:
+			var opening: int = [-1,0,1,0][fired%4] * (4+delta)
+			var reach: int = [10,11,14][delta+1]
+			var free := 2 if delta < 0 else 1
+			for i in range(-reach,reach+1):
+				if absi(i-opening)>free:points.append(Vector2(i*110./reach,98*_down))
+		Shape.HOURGLASS:
+			var reach := 6 + 2*delta
+			for side in [-1,1]:
+				for i in range(-reach,reach+1):
+					var x := i*6./reach
+					points.append(Vector2(x*12,side*(104-absf(x)*5)))
+		Shape.ROSE:
+			_petals(points,4,16,PI/2,0.0)
+		Shape.CLOVER:
+			_petals(points,3,18,1.80,0.0)
+		Shape.BUTTERFLY:
+			var steps := 23 + 6*delta
+			for side in [-1,1]:
+				for j in range(1,steps):
+					var t := j*PI/steps
+					var wing := Vector2(side*115*sin(t),68*sin(2*t))
+					points.append(wing.rotated((fired-1)*PI/7))
+		Shape.PLUM:
+			_petals(points,5,12,1.08,33.0)
+		Shape.LOTUS:
+			# Separate inner and outer rings, each with an actual missing arc.
+			var slots := 30 + 6*delta
+			for band in 2:
+				for j in range(2,slots-1):
+					var t := TAU*j/slots + band*.36 + fired*.71
+					var r := (104-39*band) + (14-6*band)*cos(6*t)
+					points.append(Vector2.from_angle(t+PI*.5)*r)
+		Shape.METEOR:
+			for arm in range(-3,4):
+				if arm == [-1,1,0,-1][fired%4]: continue
+				var dir := Vector2.from_angle(_down*(PI*.5 + arm*.32))
+				# Change the train length in dots, never fill the skipped arm.
+				var steps := 4 + delta
+				for j in steps+1:
+					points.append(dir * (62+j*56./steps))
 	return points
 
 
+func _word(a):
+	# The leading line travels farther. Send the bottom word first when
+	# dropping so both lines read top to bottom once they have opened.
+	var line:=1-fired if _down>0 else fired
+	var text:String=Letters.PHRASES[phrase][line]
+	var pts=Letters.pixels(text)
+	if a.dots.size()+pts.size()>DENSE_LIMIT:return
+	if source.p.distance_squared_to(a.player)<36*36:return
+	last_word=text
+	# Keep every pixel and a side passage even for seven-letter words.
+	var mode := clampi(density,0,2)
+	var scale: float = [1.09,1.,.9][mode]
+	var span: float = Letters.spread(text)*scale
+	var pitch := Vector2(span,span*(1.08 if mode == 0 else .96 if mode == 2 else 1.))
+	for q:Vector2 in pts:
+		# All strokes leave the same point. The horizontal component
+		# ends once the lettering has unfolded, even after the source dies.
+		var end=Vector2(200,source.p.y+_down*160)+q*pitch
+		var v=(end-source.p)/1.22
+		a.add_dot(source.p,v,0,minf(5.45,span*.39),7.4,0.0,true)
+		var d=a.dots.back()
+		d.volley=source.source
+		d.unfold=1.22
+		d.drift=Vector2(0,92*_down)
+		var ix=floori((q.x+2*text.length()-1)/4.)
+		d.col=a.COLORS[[1,0,3,7,4,8,1][(ix+fired)%7]]
+
+
 func _emit(a) -> void:
+	if pattern==Shape.WORDS:
+		var first:int=a.dots.size()
+		_word(a)
+		for i in range(first,a.dots.size()):_time_child(a.dots[i],0.)
+		return
 	var points := _velocities()
 	var stream := pattern == Shape.SPIRAL or pattern == Shape.CROSS
 	# Drop a whole beat under pressure. Leave room for ordinary spawns.
-	if a.dots.size() + points.size() > LIMIT - (15 if stream else 0): return
+	var dense:=pattern>=Shape.GAP
+	if a.dots.size() + points.size() > (DENSE_LIMIT if dense else LIMIT - (15 if stream else 0)): return
 	if stream and source.p.distance_squared_to(a.player) < 36 * 36: return
 	for i in points.size():
 		var v := points[i]
-		var p: Vector2 = source.p if stream else source.p + v * .19
+		var p: Vector2 = source.p if stream or dense else source.p + v * .19
 		if p.distance_squared_to(a.player) < 32 * 32: continue
 		# Arena supplies a fresh color from the full palette on each add.
-		a.add_dot(p, v, 0, 7.4 if (fired + i) % 4 == 1 else 5.8, 5.2)
+		a.add_dot(p, v, 0, 7.4 if (fired + i) % 4 == 1 else 5.8, 5.2, 0.0, dense)
 		var child: Dictionary = a.dots.back()
 		child.volley = source.source
-		if pattern == Shape.PULSE:
+		if rhythm!=0:
+			_time_child(child, _next_shot()-CHARGE if stream else 0.0)
+		elif pattern == Shape.PULSE or pattern >= Shape.ROSE:
 			child.pulse = v
+			child.motif = pattern
+			child.lane = (0 if i*2 < points.size() else 1) if pattern == Shape.LOTUS else (fired if pattern == Shape.METEOR else 0)
+			child.v = v * _pace(pattern, 0, child.lane)
 			_pulse_until = a.elapsed + child.ttl
+
+
+# Nothing here refers back to the source. A second source cannot change
+# the pace of dots still crossing the page from the first one.
+func _time_child(d: Dictionary, offset: float) -> void:
+	if rhythm==0:return
+	d.rhythm=rhythm
+	d.phase=offset
+	if rhythm in [Rhythm.Kind.SLOW,Rhythm.Kind.BRAKE]:
+		d.ttl*=1.32
 
 
 func cancel(owner: int) -> void:
@@ -207,3 +444,8 @@ func draw(a) -> void:
 	a.disk(p, 10.4, RED)
 	a.disk(p, 8.1, Color.WHITE)
 	a.disk(p, 6.5, source.col)
+	if pattern >= Shape.ROSE or rhythm>=3 or density==2:
+		var left: float = _next_shot() - (a.elapsed-_born)
+		if left >= 0.0 and left <= .66:
+			# A single contracting mark before each volley, stationary in calm mode.
+			a.ring(p, 13.0+left*11 if a.view_motion else 14.0, Color(RED,.82),1.6)
