@@ -11,9 +11,12 @@ const SHOTS := [
 	[19,0,1,"meteor",68,95],[0,1,0,"ring",95,120],[1,3,2,"star",75,100],
 	[2,4,0,"wave",98,120],[3,0,1,"pulse",86,107],[4,5,1,"spiral",86,108],
 	[5,3,2,"cross",74,93],[8,5,2,"bloom",79,98],[9,1,1,"heart",93,124],
-	[10,2,0,"diamond",59,88],[11,0,2,"pinwheel",77,101],[12,4,1,"gate",98,126],
-	[13,3,0,"hourglass",74,102],[7,5,1,"hello",114,144,0],
-	[7,4,0,"julius",113,148,1],[7,0,1,"respect",111,142,2]
+	[10,2,0,"diamond",59,88],[11,0,2,"pinwheel",77,101],[12,4,1,"gate",85,106],
+	[13,3,0,"hourglass",74,102],[20,0,1,"relay",80,117],[21,2,1,"fan",76,103],[22,0,1,"moon",67,92],
+	[23,0,1,"eight",69,98],[24,0,0,"crown",60,109],[25,0,1,"snow",65,110],
+	[26,3,2,"bolt",82,104],[27,0,1,"links",68,100],[28,0,1,"goldfish",62,108],
+	[29,4,0,"arrows",72,110],[7,0,1,"hello",93,136,0],
+	[7,4,0,"julius",94,148,1],[7,0,1,"respect",93,142,2]
 ]
 var game
 var time:=0
@@ -44,14 +47,14 @@ func _process(_dt):
 		game.data.vibrate=false
 		game.act("patterns")
 		game.audio.configure(rendered,rendered)
-	if time in [46,91]:game.act("more")
-	if time in [14,59,105]:capture("page"+str(game.detail))
-	if time==136:game.play(0,{"practice_pattern":6,"rhythm":3,"density":2})
-	if time==149:capture("choose")
-	if time<188:return false
+	if time in [46,91,136]:game.act("more")
+	if time in [14,59,105,149]:capture("page"+str(game.detail))
+	if time==181:game.play(0,{"practice_pattern":6,"rhythm":3,"density":2})
+	if time==194:capture("choose")
+	if time<233:return false
 	if take==SHOTS.size():
 		print("Recorded %d shots, %d stills."%[take,saved])
-		if rendered and saved!=SHOTS.size()+4:push_error("Missing pattern shots")
+		if rendered and saved!=SHOTS.size()+5:push_error("Missing pattern shots")
 		game.queue_free()
 		return false
 	var cut:Array=SHOTS[take]
@@ -61,8 +64,12 @@ func _process(_dt):
 		game.play(0,options)
 		game.change("play")
 		var a=game.arena
+		# Compare shapes from a common site. The random-site reel uses the regular lottery.
 		a.emitter.next_at=1./60
-		a.player=Vector2(24,588)
+		a.emitter._plan(a)
+		a.emitter.marker=Vector2(200,152)
+		a.emitter._down=1.
+		a.player=Vector2(11 if cut[0]==E.Shape.WORDS else 24,588)
 		a.target=a.player
 		a.message="%s    ·    %s    ·    %s"%[E.TITLES[cut[0]],E.Rhythm.LABELS[cut[1]],E.Rhythm.SPACING[cut[2]]]
 		a.message_t=8.0

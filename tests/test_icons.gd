@@ -3,6 +3,7 @@ extends SceneTree
 ## -- --sheet=/tmp/icons.png to inspect the actual Godot draw path.
 const Icons=preload("res://game/icons.gd")
 const Feedback=preload("res://game/feedback.gd")
+const Badge=preload("res://game/pickup_badge.gd")
 const SHEET_SIZE:=Vector2i(1200,128*ceili(Icons.COUNT/6.0))
 var errors:=0
 
@@ -17,7 +18,12 @@ func check(condition:bool,why:String):
 
 
 func verify():
-	check(Icons.COUNT==48 and Feedback.HUES.size()==Icons.COUNT,"feedback and pickup count")
+	check(Icons.COUNT==54 and Feedback.HUES.size()==Icons.COUNT,"feedback and pickup count")
+	check(Badge.FACES.size()==Icons.COUNT,"one emoji per tool")
+	var seen:={}
+	for face in Badge.FACES:
+		check(face!=null and face.get_width()>0 and not seen.has(face),"readable distinct emoji")
+		seen[face]=true
 	for size in [26,50]:
 		var designs:={}
 		for id in Icons.COUNT:

@@ -11,7 +11,7 @@ const DEST := "res://builds/Sources"
 const STEP := 1.0 / 60.0
 const FRAMES := [127, 144, 128, 163, 111, 65, 125]
 const NAMES := ["ring", "star", "surf", "pulse", "spiral", "cross", "stop"]
-const LAUNCHES := [2, 2, 2, 4, 90, 12, 1]
+const LAUNCHES := [5, 5, 5, 7, 90, 21, 1]
 const INITIAL := [14, 20, 15, 10, 1, 12, 14]
 const ACTION := 6
 const CENTER := Vector2(200, 255)
@@ -65,11 +65,13 @@ func _start() -> void:
 	planned = _path(0)
 	a.player = planned
 	a.target = a.player
+	a.emitter._plan(a)
+	a.emitter.marker=Vector2(200,121) if take in [2,4,5] else CENTER
+	a.emitter._down=1.
 	a.step(STEP)
 	_check(not a.emitter.source.is_empty(), "Emitter missing")
 	if failed: return
-	a.emitter.source.p = Vector2(200,121) if take in [2,4,5] else CENTER
-	if take == ACTION: a._spawn_item(14, CENTER + Vector2.DOWN * 47)
+	if take == ACTION: a._spawn_item(14, CENTER + Vector2.DOWN * 16)
 	for i in 26: a.step(STEP)
 	_check(a.relative and a.sensitivity > 0, "Expected relative drag controls")
 	finger = planned
@@ -81,10 +83,12 @@ func _path(t: float) -> Vector2:
 	if take == ACTION:
 		# Cross the gap between the bottom two dots, collect the spinner
 		# inside the ring and fly through the fixed source.
-		return Vector2(200 + 70*smoothstep(3.04,4.18,t), 486 - 291*smoothstep(1.72,2.96,t))
+		return Vector2(200 + 70*smoothstep(2.34,3.51,t), 486 - 291*smoothstep(1.26,2.06,t))
+	if take==1:return Vector2(21,568)
+	if take==2:return Vector2(186,590)
 	if take in [4,5]:return Vector2(68,578)
 	if take == 3:
-		return Vector2(200+60*smoothstep(3.35,4.65,t), 553+9*sin(t*1.7))
+		return Vector2(217, 570+9*sin(t*1.7))
 	var y := 560 if take == 2 else 531
 	return Vector2(200+57*sin(t*1.34)*smoothstep(.2,1.9,t)*(1-smoothstep(3,4.1,t)), y-14*sin(t*1.9))
 

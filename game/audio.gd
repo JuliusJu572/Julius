@@ -20,7 +20,7 @@ const EFFECTS := {
 	"choose": preload("res://audio/choose.wav"),
 	"record": preload("res://audio/record.wav"),
 }
-# Arena.ITEMS order, one gesture per pickup. All 48 mono sounds together
+# Arena.ITEMS order, one gesture per pickup. All 54 mono sounds together
 # occupy less space than one long stereo loop.
 const POWER_SOUNDS := [
 	"splash", "ray", "arc", "orbit", "roller", "spark",
@@ -31,6 +31,7 @@ const POWER_SOUNDS := [
 	"tide", "surge", "coins", "sensor", "fork", "fan",
 	"return", "pipette", "zip", "eraser", "bloom", "storm",
 	"bubbles", "shutter", "helix", "pin", "hinge", "comet",
+	"train", "snowball", "sandwich", "butterfly", "relay", "crown",
 ]
 const POWER_CHANNELS := 4
 const LEVELS_DB := {

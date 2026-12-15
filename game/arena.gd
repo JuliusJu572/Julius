@@ -22,6 +22,7 @@ const HEXTILE=15.9
 const Feedback=preload("res://game/feedback.gd")
 var feedback=Feedback.new()
 const Brush=preload("res://game/brush.gd")
+const Web=preload("res://game/web.gd")
 const Burst=preload("res://game/burst.gd")
 var paper=preload("res://game/paper_skills.gd").new()
 const Balance=preload("res://game/balance.gd")
@@ -330,7 +331,7 @@ func _boss_orb(p:Vector2,v:Vector2,kind:int):
 func add_dot(p:Vector2,v:Vector2,kind:int,r:float,ttl:=13.5,warm:=0.0,dense:=false):
 	if dots.size()>=(emitter.DENSE_LIMIT if dense else 155): return
 	dots.append({"p":p,"v":v,"r":r,"core":r*DOT_SCALE*.4,"warm":warm,"notice":warm,"kind":kind,"col":COLORS[rng.randi_range(0,COLORS.size()-1)],
-		"web_delay":.5 if buffs.has(13) else 0.0,"ttl":ttl,"age":0.0,"speed":v.length()})
+		"web_delay":Web.DELAY if buffs.has(13) else 0.0,"ttl":ttl,"age":0.0,"speed":v.length()})
 
 func _spawn():
 	var p:Vector2
@@ -552,6 +553,8 @@ func _status(dt:float):
 		if buffs[k]<=0:
 			buffs.erase(k)
 			durations.erase(k)
+			if k==13:
+				for dot in dots: dot.erase("webbed")
 			if k==14:safe=maxf(safe,.5)
 			if k==24:
 				# Aiming samples must not turn into a long flight on dismount.
@@ -636,11 +639,13 @@ func _near(dot:Dictionary,gap:float):
 
 func _move_dots(dt:float):
 	var fleeing=buffs.has(14) or buffs.has(24)
+	var web=buffs.has(13)
 	trails.prepare(pools)
 	separation.apply(dots,dt,player)
 	for i in range(dots.size()-1,-1,-1):
 		var d = dots[i]
-		var t = dt*(.37 if buffs.has(13) and d.age>=d.get("web_delay",0.0) else 1.0)
+		var slowed=web and not d.has("source") and d.age>=d.get("web_delay",0.0)
+		var t = dt*(Web.RATE if slowed else 1.0)
 		if pilot==7 and d.p.distance_squared_to(player)<8100: t*=.9
 		d.ttl-=dt
 		d.age+=dt
@@ -676,6 +681,9 @@ func _move_dots(dt:float):
 		if d.kind==4 and fmod(d.age,2.5)<.8: t*=.16
 		var travel=t*pressure*(-1 if buffs.has(20) and not escaping else 1)
 		if d.has("rhythm"):travel*=emitter.Rhythm.rate(d.rhythm,d.age+d.phase)
+		# Remember the actual step, including pulse stops and the half-second grace.
+		if web and not d.has("source"):
+			d.webbed=slowed and travel!=0 and not d.v.is_zero_approx()
 		if d.has("unfold") and travel>0:
 			var opening=minf(travel,d.unfold)
 			d.p+=d.v*opening
@@ -909,6 +917,8 @@ func _expiring():
 
 func _draw():
 	if view_motion and not wet.is_empty():_wet_ink()
+	var web=buffs.has(13)
+	if web:Web.draw(self)
 	if level>0:
 		_gate()
 	for spec in formation:
@@ -1023,6 +1033,7 @@ func _draw():
 			ring(p,radius+2.5*(1-u),Color(c,.51),1.05)
 			continue
 		if d.ttl<.5 and view_motion:radius*=Tempo.grow(d.ttl*2)
+		var webbed=web and d.get("webbed",false)
 		if d.kind==6:
 			var v=d.v.normalized()
 			var side=v.orthogonal()*radius*.92
@@ -1030,14 +1041,17 @@ func _draw():
 		elif d.kind==7:
 			ring(p,radius+1,c,1.7)
 			disk(p-Vector2(2,2),1.7,c)
+			if webbed:Web.shade(self,p,radius,d)
 			continue
 		elif d.get("shape","")=="heart":
 			for k in [-1,1]: disk(p+Vector2(3.8*k,-2.6),5,c)
 			poly([p+Vector2(-8,-.4),p+Vector2(8,-.4),p+Vector2(0,11)],c)
+			if webbed:Web.shade(self,p,radius,d)
 			continue
 		elif d.kind==3: line(p,p-d.v.normalized()*16,Color(c,.48),3)
 		if kills:disk(p,radius+.8,Color(1,1,1,.86))
 		disk(p,radius,c)
+		if webbed:Web.shade(self,p,radius,d)
 		if d.has("rhythm") and emitter.Rhythm.warning(d.rhythm,d.age+d.phase):
 			disk(p,radius*.43,PAPER)
 		if d.kind==2 or d.kind==5: disk(p,radius*.42,PAPER)

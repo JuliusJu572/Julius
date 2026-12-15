@@ -12,7 +12,7 @@ func _process(_dt):
 		game.preview=true
 		game.audio.configure(sound,sound)
 		game.data.vibrate=false
-		_start_run(911)
+		_start_run(944)
 		game.change("ready")
 	if frame==45:
 		game.change("play")

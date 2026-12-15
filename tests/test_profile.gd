@@ -73,6 +73,11 @@ func _initialize() -> void:
 	_check(readback.data.pilot == 7 and readback.data.best_by.size() == 8, "range and array guards")
 	_check(not readback.data.has("unknown") and readback.data.recent.is_empty(), "reject malformed checkpoint")
 
+	for mask in [(1<<48)-1, (1<<53)|1, (1<<54)-1]:
+		var catalog:=_fresh()
+		catalog.data.items=mask
+		catalog.save()
+		_check(_fresh().data.items==mask and catalog.data.items is int,"catalog round trip %d"%mask)
 	for suffix in ["", ".tmp", ".bak"]:
 		if FileAccess.file_exists(_path + suffix):
 			_check(DirAccess.remove_absolute(_path + suffix) == OK, "clean up temporary profile")

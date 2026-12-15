@@ -2,6 +2,7 @@ extends RefCounted
 ## Build a thumbnail from the same launch vectors as the live dot formation.
 const E=preload("res://game/emitter.gd")
 const Words=preload("res://game/letters.gd")
+static var WORD_PAGE:=E.TITLES.size()/10
 static var stamps={}
 const COLS=[Color("e94432"),Color("00799b"),Color("2ba968"),Color("f79524"),Color("6257d1")]
 
@@ -38,7 +39,7 @@ static func stamp(c,id:int,p:Vector2,span:float=18,density:=1):
 		c.disk(p+points[i]*span,radius,COLS[(i+id)%COLS.size()] if span>30 else color)
 
 static func page(c,index:int):
-	var words=index==2
+	var words=index==WORD_PAGE
 	c._header("字母来信" if words else "弹幕图鉴","点按词组试飞" if words else "点按阵型试飞")
 	if words:
 		for i in Words.PHRASES.size():
@@ -62,8 +63,8 @@ static func page(c,index:int):
 			for j in 3:c.disk(Vector2(x+114+j*9,y+13),2.9,COLS[id%5] if j<E.RATINGS[id] else c.RULE)
 			c.hit(Rect2(x-6,y-34,171,70),"pattern"+str(id))
 			if i<8:c.line(Vector2(x,y+39),Vector2(x+151,y+39),c.RULE,1)
-		c.label("向左滑动，查看更多阵型与字母来信" if index==0 else "向左滑动，选择字母来信",200,578,11,c.MUTED)
-	c._pager(3)
+		c.label("向左滑动，查看更多阵型与字母来信" if index<WORD_PAGE-1 else "向左滑动，选择字母来信",200,578,11,c.MUTED)
+	c._pager(WORD_PAGE+1)
 
 # Only on the launch page. All of the paper becomes draggable after takeoff.
 static func options(c,e):

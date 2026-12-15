@@ -1,7 +1,7 @@
 extends RefCounted
-## The 48 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
+## The 54 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
 ## Render the curves at the actual display scale once, then reuse the textures.
-const COUNT := 48
+const COUNT := 54
 # The collection proof displays all marks at three sizes in one draw. Retain
 # those texture references until the canvas has submitted its commands.
 const CACHE_LIMIT := COUNT * 4
@@ -255,6 +255,40 @@ static func _mark(id:int) -> String:
 			s = _path(HOT,"M3.4 9.8L13.4 .6L11.7 5.6L20.5 3.5L17.7 10.8L23 9.6L14.8 19.8C8.1 26.2 -1.8 17.3 3.4 9.8Z")
 			s += _path(AMBER,"M5.3 12.6L15.9 8.4L12.7 18.8Z")
 			s += _dot(INK,9,15,5.3) + _dot(GOLD,9,15,3.1)
+		48: # A blue locomotive with a window, smokestack and wheel hubs.
+			s = _path(INK,"M3 5H12V7H11V13H3.9V7H3ZM14.5 5.6H19.5L18.9 10.7H15.1Z")
+			s += _path(WHITE,"M6 7.5H9V11H6Z")
+			s += _path(BLUE,"M2 12H11V9.9H18.7Q21 10 21 12.5V16H2Z")
+			s += _path(INK,"M2 15.7H20L21.5 17.9H4Z")
+			for x in [8,16]:
+				s += _dot(INK,x,18.2,3.2) + _dot(AMBER,x,18.2,1.35)
+			s += _dot(CYAN,13.5,3,1.8)
+		49: # The snowball wears a tilted cap and a red paper scarf.
+			s = _dot(CYAN,12,13.9,9.15) + _dot("#daf9ff",12,13.9,7)
+			s += _rotate(_path(INK,"M8 1.4H16V6H19V8.5H5V6H8Z"),-12)
+			s += _dot(INK,8.8,12.4,1.35) + _dot(INK,14.9,12.4,1.35)
+			s += _path(AMBER,"M11 13L18 14.7L11 16.5Z")
+			s += _path(HOT,"M5 16.7Q12 19.8 19 16.7L18.3 19.8Q12 22.6 5.7 19.8Z")
+		50: # Two crusts and a zigzag fold of lettuce.
+			s = _path(INK,"M2.2 11Q2.2 3.6 7.6 3.6H16.4Q21.8 3.6 21.8 11V15Q21.8 20.4 17.4 20.4H6.6Q2.2 20.4 2.2 15Z")
+			s += _path(GOLD,"M3.9 9Q4.2 5.1 7.6 5.1H16.4Q19.8 5.1 20.1 9Z")
+			s += _path(MINT,"M1.2 10.4H22.8V12.9L18.2 14.1L15.7 12.5L12 14.1L8.3 12.5L5.8 14.1L1.2 12.9Z")
+			s += _line(HOT,1.8,"M5 15.1H19")
+			s += _path(AMBER,"M4.4 17H19.6Q19 19.1 16.5 19.1H7.5Q5 19.1 4.4 17Z")
+		51: # Two scalloped folded wings with an ink spine.
+			var wing := _path(VIOLET,"M11.3 11Q7 3 2.9 4.8Q.6 5.4 2.3 11Q3.2 14 6.6 14C1.8 21 10.6 23.7 11.3 15Z")
+			wing += _path(PINK,"M11.1 12.7Q4.3 11.1 3.4 6.8Q7.1 7 11.1 12.7Z")
+			s = wing+'<g transform="translate(24 0) scale(-1 1)">'+wing+'</g>'
+			s += _line(INK,1.6,"M9.2 4L12 8.6L14.8 4") + _line(INK,2.5,"M12 9V17")
+		52: # Vertical light with a clear red and green end.
+			s = _path(INK,"M8 2H16Q18 2 18 4V20Q18 22 16 22H8Q6 22 6 20V4Q6 2 8 2Z")
+			s += _dot(HOT,12,6.2,2.65)+_dot(GOLD,12,12,2.1)+_dot(MINT,12,17.8,2.65)
+			s += _path(INK,"M1.7 8H5V12.5L1.7 10ZM19 8H22.3V10L19 12.5Z")
+		53: # A three-point crown with a dark band and ruby.
+			s = _path(INK,"M1 6L7.6 10.2L12 2L16.4 10.2L23 6L19.5 18H4.5Z")
+			s += _path(GOLD,"M3.7 9.4L8.3 12.6L12 5.1L15.7 12.6L20.3 9.4L18.4 16.5H5.6Z")
+			s += _dot(HOT,12,13.1,2)
+			s += _line(INK,2.2,"M6.4 20H17.6")
 	return s
 
 

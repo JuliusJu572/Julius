@@ -18,6 +18,7 @@ const HUES := [
 	VIOLET, BLUE, BLUE, PINK, AMBER, VIOLET, BLUE, VIOLET, PINK, AMBER,
 	BLUE, RED, AMBER, GREEN, INK, AMBER,
 	AMBER, PINK, BLUE, PINK, GREEN, AMBER, ICE, INK, VIOLET, RED, BLUE, RED,
+	BLUE, ICE, AMBER, VIOLET, GREEN, AMBER,
 ]
 
 class Accent:
@@ -256,3 +257,27 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 			for i in range(-1,2):
 				var v := Vector2.from_angle(2.2+i*.24)
 				_blade(c,p-v*(28+46*(1-launch)),v,21*weight,5*weight,color)
+		48:
+			var dir := Vector2.RIGHT if p.x<=200 else Vector2.LEFT
+			for j in 3:
+				_chevron(c,p+dir*(12*j-28+58*launch),dir,7*weight,color)
+		49:
+			for j in 6:
+				var v := Vector2.from_angle(a+j*PI/3)
+				_glint(c,p+v*(14+launch*24),a,7*weight,color)
+		50:
+			for dir in [Vector2.UP,Vector2.DOWN]:
+				_chevron(c,p+dir*(54-31*launch),-dir,13*weight,color)
+		51:
+			for side in [-1,1]:
+				var q := p+Vector2(side*32,-15)*launch
+				_curl(c,q,.24+side*launch,side*3.2,16,4*weight,color)
+		52:
+			for side in [-1,1]:
+				var q := p+Vector2(side*(12+launch*23),0)
+				c.draw_line(q+Vector2.UP*11*weight,q+Vector2.DOWN*11*weight,
+					Color(RED,dissolve),4*weight+.3,true)
+		53:
+			for i in range(-2,3):
+				var v := Vector2.UP.rotated(.4*i)
+				_glint(c,p+v*(19+40*launch),.09,weight*(10-2*absi(i)),color)

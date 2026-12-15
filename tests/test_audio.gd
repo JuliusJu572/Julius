@@ -53,9 +53,16 @@ func _check() -> void:
 	_check_powers(mixer)
 	if "--audio-clock" in OS.get_cmdline_user_args():
 		await _check_audio_clock(mixer)
+	# The test queues the entire pickup library inside one frame. Let the
+	# audio thread drain stopped playbacks before destroying its players.
+	mixer.configure(false,false)
+	for voice in mixer.get_children():
+		voice.stop()
+		voice.stream=null
+	await create_timer(.45).timeout
 	mixer.queue_free()
-	await create_timer(0.2).timeout
-	print("Audio: 9 loops, two slots, rotation, pause, mute, 48 power sounds, 12 general cues passed.")
+	await process_frame
+	print("Audio: 9 loops, two slots, rotation, pause, mute, 54 power sounds, 12 general cues passed.")
 	quit()
 
 
@@ -138,7 +145,8 @@ func _check_toggles(mixer: Audio) -> void:
 
 
 func _check_powers(mixer: Audio) -> void:
-	assert(mixer._powers.size() == 48 and mixer._channels.size() == 4)
+	assert(mixer._powers.size() == 54 and mixer._channels.size() == 4)
+	assert(mixer.POWER_SOUNDS.slice(48) == ["train", "snowball", "sandwich", "butterfly", "relay", "crown"])
 	var samples := {}
 	for id in mixer._powers.size():
 		var key: String = mixer.POWER_SOUNDS[id]

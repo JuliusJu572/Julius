@@ -348,7 +348,7 @@ func act(cmd:String):
 		"back":back()
 		"book_return":
 			if arena.practice_pattern>=0:
-				detail=2 if start_snapshot.has("phrase") else arena.practice_pattern/10
+				detail=Patterns.WORD_PAGE if start_snapshot.has("phrase") else arena.practice_pattern/10
 				panel=3
 			else:
 				detail=arena.practice_item/6
@@ -798,7 +798,7 @@ const TONES=[SKY,RED,MINT,VIOLET,Color("c58400")]
 var focus_medal=-1
 
 func _last_page()->int:
-	return [4,Arena.ITEMS.size()/6-1,4,2][panel]
+	return [4,Arena.ITEMS.size()/6-1,4,Patterns.WORD_PAGE][panel]
 
 func _pager(pages):
 	if detail>0:round_btn(56,616,"back","prev")

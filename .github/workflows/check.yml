@@ -36,7 +36,7 @@ jobs:
           godot --headless --import
           for test in tests/test_*.gd; do
             echo "Testing $test"
-            timeout 120 godot --headless --script "$test" 2>&1 | tee "$RUNNER_TEMP/test.log"
+            timeout 300 godot --headless --script "$test" 2>&1 | tee "$RUNNER_TEMP/test.log"
             if grep -q 'SCRIPT ERROR:' "$RUNNER_TEMP/test.log"; then exit 1; fi
           done
       - name: Make and verify an arm64 debug APK

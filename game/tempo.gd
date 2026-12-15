@@ -19,6 +19,7 @@ const CLASSICS := [30, 0, 31, 14, 13, 33, 4, 24, 19, 6, 32]
 const ROOM_POOL := [32, 9, 0, 30, 33, 5, 19, 31, 24, 6, 13, 8, 14, 4, 18, 3, 16, 1, 2]
 const THRESHOLDS := [5,10,20,30,40,50]
 const COUNTS := [4,6,8,10,12,15,19]
+const BOSS_POOL := [0,1,2,5,14,19,24,30,31,33,34,36,38,39,41,43,44,47,48,49,50,51]
 
 
 static func grow(u: float) -> float:
@@ -40,15 +41,15 @@ static func item_period(level: int) -> float:
 static func choose_power(a) -> int:
 	if a.practice_item >= 0: return a.practice_item
 	if a.boss:
-		return [0,1,2,5,14,19,24,30,31,33,34,36,38,39,41,43,44,47][a.rng.randi_range(0,17)]
+		return BOSS_POOL[a.rng.randi_range(0,BOSS_POOL.size()-1)]
 	if a.level:
 		var tier := THRESHOLDS.bsearch(a.level, false)
-		if a.level>=6 and a.rng.randf()<.18:return a.rng.randi_range(36,47)
+		if a.level>=6 and a.rng.randf()<.18:return a.rng.randi_range(36,a.ITEMS.size()-1)
 		if a.level < 50 or a.rng.randf() < .8:
 			return ROOM_POOL[a.rng.randi_range(0, COUNTS[tier]-1)]
 	elif a.rng.randf() < .64:
 		return CLASSICS[a.rng.randi_range(0,10)]
-	if a.rng.randf()<.45:return a.rng.randi_range(36,47)
+	if a.rng.randf()<.45:return a.rng.randi_range(36,a.ITEMS.size()-1)
 	return a.rng.randi_range(0,a.ITEMS.size()-1)
 
 

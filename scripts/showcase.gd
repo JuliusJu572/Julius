@@ -128,7 +128,7 @@ func _process(_dt):
 		game.data.vibrate=false
 	if frame in CUTS:_begin(CUTS[frame])
 	if frame==692:
-		_start_run(911)
+		_start_run(944)
 		_skip(29.4)
 	if frame==805:_skip(73.7)
 	if frame==978:

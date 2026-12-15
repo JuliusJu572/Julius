@@ -418,6 +418,58 @@ def powers():
     x += .19 * scatter(t, .186, .266, 6, .0022)
     finish("shell_pop", t, x)
 
+    # A small train: air valve, then wheel pairs crossing a rail joint.
+    t = clock(439)
+    x = .28 * band(t, 790, 3200) * swell(t, 0, .014, .062)
+    for at in (.047, .202, .317):
+        for d, amount in ((.0, .93), (.022, .58)):
+            x += amount * pressure(t, at+d, .00069)
+            x += .31*amount*band(t, 240, 1250)*swell(t, at+d, .0008, .016)
+        x += .18 * band(t, 350, 1810) * swell(t, at, .006, .033)
+    finish("train", t, x)
+
+    # A growing ball of snow picks up more weight as the powder gathers.
+    t = clock(448)
+    weight = np.clip(t/.372, 0, 1)
+    grit = np.clip(.82 + .45*band(t, 20, 57), .12, 1.7)
+    x = (.14*band(t, 1080, 4090)*(1-weight) + .27*band(t, 122, 580)*weight)*grit
+    x *= np.clip(t/.09, 0, 1) * np.clip((.385-t)/.053, 0, 1)
+    x += .12*scatter(t, .015, .343, 37, .002)
+    x += .91*pressure(t, .366, .00133) + .31*scatter(t, .364, .39, 12, .003)
+    finish("snowball", t, x)
+
+    # Two soft surfaces close and displace the air in one flat slap.
+    t = clock(257)
+    x = .15*band(t, 520, 1640)*np.exp(-((t-.057)/.037)**2)
+    x += 1.15 * pressure(t, .081, .00167) - .83*pressure(t, .095, .00083)
+    x += .46 * band(t, 162, 650)*swell(t, .078, .002, .036)
+    x += .19 * scatter(t, .087, .108, 12, .004)
+    finish("sandwich", t, x)
+
+    # Two light wing beats, each with a short return stroke.
+    t = clock(372)
+    x = np.zeros_like(t)
+    for at in (.018, .18):
+        x += .37 * band(t, 720, 2580) * swell(t, at, .01, .024)
+        x += .17 * band(t, 1580, 5280) * swell(t, at+.056, .006, .021)
+        x += .10 * scatter(t, at+.007, at+.036, 8, .0017)
+    finish("butterfly", t, x)
+
+    # A double-contact relay clicks shut and locks.
+    shape("relay", 218, [(5, .23, .97), (12, .54, -.83), (22, .31, .59),
+          (136, .79, 1.12), (148, .35, -.79)],
+          [(0, .7, 11, 1190, 4700, .36), (134, 1, 15, 170, 1010, .49)])
+
+    # Pressed foil around the rim of a paper crown opens into coin flecks.
+    t = clock(412)
+    x = .74 * pressure(t, .009, .00104)
+    x += .29 * band(t, 245, 1470) * swell(t, .005, .004, .068)
+    x += .25 * scatter(t, .031, .091, 19, .0037)
+    for at in (.088, .121, .179, .26, .292):
+        x += .63 * pressure(t, at, .00018)
+        x += .19 * scatter(t, at, at+.013, 7, .0015)
+    finish("crown", t, x)
+
 
 # Scott Joplin, Magnetic Rag, 1914 piano edition. Second strain, first
 # ending. Eighth-note positions in 4/4. The small grace notes are omitted,
@@ -448,36 +500,24 @@ RAG = MINOR + MINOR[:6] + ENDING
 SR = 32000
 
 
-class Steel:
-    """Plucked strings, tube saturation and a stereo spring return."""
+class Synth:
+    """Three synth voices and a circular stereo effects return.
+
+    The score controls every onset. The bass envelopes also open a small
+    space in the other voices, without triggering an extra percussion part.
+    """
 
     def __init__(self, bpm, beats, seed, semitones=-3):
         self.semitones = semitones
         self.beat = 60 / bpm
         self.rng = np.random.default_rng(seed)
-        self.dry = np.zeros(round(beats * self.beat * SR))
-        self.bass = np.zeros_like(self.dry)
-
-    def pick(self, beat, note, duration, level, mute=False, low=False):
-        # G minor -> E minor. Pick near the bridge; model both the picking
-        # position and the magnetic pickup as nodes in the partial spectrum.
-        hz = 440 * 2 ** ((note + self.semitones - 69) / 12)
-        sustain = duration * self.beat
-        t = np.arange(round(SR * (sustain + .034))) / SR
-        point = self.rng.uniform(.107, .153) if not low else .23
-        # Initial string tension settles rapidly. Slow vibrato on held notes.
-        phase = TAU * hz * (t + .00048 * (1 - np.exp(-t * 38))
-                           + .000095 * np.sin(TAU * 4.7 * t) * np.minimum(t * 4, 1))
-        x = np.zeros_like(t)
-        for k in range(1, min(44, int(9000 / hz)) + 1):
-            amp = np.sin(np.pi * point * k) * np.cos(.19 * k) / k**1.18
-            decay = (0.78 if sustain > .9 else 2.5) + k * (.88 if low else .52)
-            decay += 26 if mute else 0
-            x += amp * np.exp(-t * decay) * np.sin(phase * k * (1 + .000007*k*k))
-        # Pick scrape shares the string's onset.
-        x += self.rng.normal(0, .105 if mute else .055, t.size) * np.exp(-t * 170)
-        x *= np.minimum(1, t / .0015) * np.clip(1 - (t - sustain) / .034, 0, 1)
-        self._place(self.bass if low else self.dry, beat, level * x)
+        self.n = round(beats * self.beat * SR)
+        self.lead = np.zeros(self.n)
+        self.keys = np.zeros(self.n)
+        self.bass = np.zeros(self.n)
+        self.key = np.zeros(self.n)
+        self.slow = bpm < 95
+        self.bright = bpm > 125
 
     def _place(self, target, beat, x):
         start = round(beat * SR * self.beat)
@@ -485,55 +525,132 @@ class Steel:
         target[start:start + stop] += x[:stop]
         target[:x.size - stop] += x[stop:]
 
-    def tine(self, beat, note, duration, level):
-        # Warm electric piano. The short inharmonic attack melts back
-        # into a round fundamental. No separate percussion track.
+    def _voice(self, note, duration, attack, release):
         hz = 440 * 2 ** ((note + self.semitones - 69) / 12)
-        sustain = duration * self.beat
-        t = np.arange(round(SR * (sustain + .09))) / SR
-        angle = TAU * hz * t
-        strike = .33 * np.exp(-t * 17) * np.sin(3.991 * angle)
-        body = np.sin(angle + strike) + .26 * np.sin(2.003 * angle) * np.exp(-t * 6)
-        x = body * np.exp(-t * 2.5) + .075 * np.sin(5.18 * angle) * np.exp(-t * 27)
-        x *= np.minimum(1, t / .004) * np.clip(1 - (t - sustain) / .09, 0, 1)**2
-        self._place(self.dry, beat, level * x)
+        gate = duration * self.beat
+        t = np.arange(round(SR * (gate + release))) / SR
+        env = np.sin(.5*np.pi * np.clip(t / attack, 0, 1))**2
+        env *= np.cos(.5*np.pi * np.clip((t-gate)/release, 0, 1))**2
+        return hz, t, TAU * hz * t, env
+
+    def pulse(self, beat, note, duration, level, mute=False, low=False):
+        # Band-limited harmonic synthesis. A resonant cutoff opens with
+        # each printed note, sliding back down over its natural release.
+        if low:
+            hz, t, angle, env = self._voice(note, duration, .003, .048)
+            cutoff = 2.5*hz + 115 + 1330*np.exp(-t*20)
+            width = .32 + .08*np.exp(-t*11)
+            resonance = 1.72
+            env *= .53 * np.exp(-t*.34) + .47 * np.exp(-t*9)
+            self._place(self.key, beat, level * np.minimum(1, t/.003)*np.exp(-t/.112)*env)
+        else:
+            release = .036 if mute else (.32 if self.slow else .095)
+            hz, t, angle, env = self._voice(note, duration, .0025 if mute else .008, release)
+            scan = TAU*(beat*self.beat+t)/self.beat
+            width = .25 + .115*np.cos(scan/7.6) + .06*np.sin(scan/3.2)
+            cutoff = 1.65*hz + 240 + 390*(1+np.sin(scan/11.0))
+            cutoff += (3240 if mute else 2020) * np.exp(-t*(31 if mute else 9))
+            resonance = 1.93 if self.slow else 2.46
+            if mute:
+                env *= np.exp(-t*31)
+            else:
+                env *= .39*np.exp(-t*.46) + .61*np.exp(-t*(7.8 if self.bright else 5.5))
+        # Shift the duty cycle of the pulse wave. The fundamental and all
+        # its partials share the exact score frequency and attack time.
+        # A different phase at the oscillator reset gives the low register
+        # a short, rounded front and leaves the lead attacks less percussive.
+        angle += 1.35 if low else .89
+        x = np.sin(angle)
+        for k in range(2, min(15, int(7700/hz))+1):
+            ratio = k*hz/cutoff
+            band = (1 + resonance*np.exp(-((ratio-.94)/.25)**2)) / (1 + ratio**4)
+            harmonic = np.sin(k*np.pi*width) / k**1.08
+            x += (1.05 if low else 1.24)*harmonic*band*np.sin(k*angle)
+        if low:
+            x = np.tanh(1.65*x*env)
+        else:
+            x *= env * (.70 if mute else .60)
+        self._place(self.bass if low else self.lead, beat, level*x)
+
+    def glass(self, beat, note, duration, level):
+        # Harmonic phase modulation for a rounded polysynth. The brighter
+        # modulator dies away first so sustained chords can melt together.
+        hz, t, angle, env = self._voice(note, duration, .013, .34 if self.slow else .145)
+        depth = .16 + .52*np.exp(-t*4.8) + .62*np.exp(-t*33)
+        carrier = np.cos(angle + depth*np.sin(2*angle))
+        sparkle = np.sin(angle + .72*np.exp(-t*8.1)*np.cos(3*angle))
+        x = .86*carrier + .31*sparkle
+        x *= env * (.58*np.exp(-t*1.7) + .42*np.exp(-t*6.7))
+        self._place(self.keys, beat, level*x)
 
     def chord(self, start, notes, duration, level):
         for i, note in enumerate(notes):
-            self.pick(start + .012 * i, note, duration, level)
+            self.pulse(start + .012*i, note, duration, level)
 
-    def save_loop(self, name, drive, room, tremolo, rms):
-        n = self.dry.size
-        t = np.arange(n) / SR
+    @staticmethod
+    def _chorus(signal, delay):
+        # Linear fractional delay, wrapping before sample zero. Every
+        # modulation cycle in the stereo bus spans an integer loop count.
+        offset = delay*SR
+        whole = np.floor(offset).astype(int)
+        frac = offset - whole
+        i = (np.arange(signal.size) - whole) % signal.size
+        return (1-frac)*signal[i] + frac*signal[i-1]
+
+    def save_loop(self, name, drive, space, motion, bass_weight, rms):
+        n = self.n
         f = np.fft.rfftfreq(n, 1 / SR)
-        # Periodic tremolo and circular convolution keep the wet tail intact
-        # across the loop boundary, even for the long menu fermata.
-        flutter = np.cos(TAU * round(4.1 * n / SR) * t * SR / n)
-        amp = np.tanh(drive * self.dry * (1 + tremolo * flutter))
-        cabinet = 1 + 1.04 * np.exp(-((f - 1950) / 880)**2)
-        cabinet *= 1 / (1 + (f / 4050)**6) * f**2 / (f**2 + 95**2)
-        guitar = np.fft.rfft(amp) * cabinet
-        bass = np.fft.rfft(.85 * np.tanh(self.bass * 2.4)) / (1 + (f/1050)**4)
-        channels = []
-        for delay in (.083, .119):
-            # Dispersive spring reflections: higher partials lag the lows.
-            impulse = self.rng.normal(size=SR * 2)
-            impulse *= np.exp(-t[:impulse.size] * 3.7)
-            spring = np.fft.rfft(impulse / np.linalg.norm(impulse), n)
-            spring *= np.exp(-1j * TAU * f * (.018 + .000012 * f))
-            wet = (spring + .7 * np.exp(-1j * TAU * f * delay))
-            wet *= f / (f + 380) / (1 + (f / 3200)**3)
-            channels.append(np.fft.irfft(bass + guitar * (1 + room * wet), n))
-        mix = np.column_stack(channels)
-        mix -= mix.mean(axis=0)
-        mix = .86 * np.tanh(mix * rms / (.86 * mix.std()))
+        phase = TAU*np.arange(n)/n
+        turn = np.sin(phase*motion + .72*np.sin(phase*2))
+        # Two filter colours cross under the moving phase notches. Preserve
+        # the upper part of the spectrum, with a dip under the graze whistle.
+        cut = f**2 / (f**2 + 122**2) / (1+(f/5650)**6)
+        cut *= 1 + .86*np.exp(-((f-3350)/1440)**2)
+        cut *= 1 - .49*np.exp(-((f-2130)/650)**2)
+        tone = np.fft.rfft(np.tanh(drive*(self.lead + self.keys))) * cut
+        direct = np.fft.irfft(tone, n)
+        closed = np.fft.irfft(tone / (1+(f/765)**4), n)
+        opening = .78 + .32*turn + .15*np.sin(phase*5)
+        centre = closed + opening*(direct-closed)
+        # Sweep a pair of allpass responses across the midrange. Low
+        # frequencies remain centred and the direct signal stays audible.
+        for pole, sweep in ((345, turn), (1010, -turn)):
+            allpass = ((pole - 1j*f)/(pole + 1j*f))**4
+            wet = np.fft.irfft(tone * allpass, n)
+            centre += (.16 + .13*sweep)*wet
+        left = self._chorus(direct, .014 + .0024*np.cos(phase*(motion+2)))
+        right = self._chorus(direct, .018 + .0031*np.sin(phase*(motion+1)))
+        centre += .16*(left+right)
+        side = .32*(left-right) + .17*direct*np.sin(phase*3 + turn)
+        # Short diffuse stereo reflections, circularly convolved. The
+        # returns run into the next pass without cutting off a tail.
+        count = int(SR*1.8)
+        t = np.arange(count)/SR
+        wet_filter = f**2 / (f**2+285**2) / (1+(f/3420)**4)
+        for sign in (1, -1):
+            impulse = self.rng.normal(size=count) * np.exp(-t*(3.2 if self.slow else 5.2))
+            impulse *= np.clip((t-.018)/.03, 0, 1)
+            diffuse = np.fft.rfft(impulse/np.linalg.norm(impulse), n)
+            echo = np.fft.irfft(tone * wet_filter * diffuse, n)
+            centre += .36*space*echo
+            side += sign*.55*space*echo
+        # The side signal contains no bass. Above the mono foundation
+        # keep space for game sounds on both headphones and phone speakers.
+        side = np.fft.irfft(np.fft.rfft(side) * f**2/(f**2 + 255**2), n)
+        duck = 1 - (.29 if self.slow else .53)*np.clip(self.key, 0, 1)
+        stereo = np.column_stack((centre+side, centre-side)) * duck[:,None]
+        bass_cut = f**2 / (f**2+29**2) / (1+(f/1110)**4)
+        low = np.fft.irfft(np.fft.rfft(self.bass)*bass_cut, n)
+        stereo += (bass_weight * stereo.std()/low.std()) * low[:,None]
+        stereo -= stereo.mean(axis=0)
+        mix = .76 * np.tanh(stereo * rms / (.76 * stereo.std()))
         data = np.rint(mix * 32767).astype("<i2")
         seam = np.abs(mix[0] - mix[-1]).max()
-        assert seam < .055 and mix.std() > .11
+        assert seam < .035 and .12 < mix.std() < .205 and np.abs(mix).max() < .76
         with wave.open(str(OUT / (name + ".wav")), "wb") as out:
             out.setparams((2, 2, SR, 0, "NONE", ""))
             out.writeframes(data.tobytes())
-        print(f"{name:10} {n/SR:.2f}s peak {np.abs(mix).max():.3f}"
+        print(f"{name:14} {n/SR:.2f}s peak {np.abs(mix).max():.3f}"
               f" rms {mix.std():.3f} seam {seam:.5f}")
 
 
@@ -541,14 +658,14 @@ def menu():
     # Albéniz, Chants d’Espagne op. 232, no. 1, Prélude. Casa Dotesio plate 22.
     # First two solo calls and chord responses on page 4. Collapse the
     # octave doubling and leave out the mordent and the last chord fill.
-    s = Steel(76, 24, 775)
+    s = Synth(76, 24, 775)
     for start, root, chord in [(0, 38, (57, 62, 66)), (12, 34, (53, 58, 62))]:
         for beat, pitch, length in [(0, 62, 2), (2, 60, .5), (2.5, 62, .5),
                                     (3, 65, 2), (5, 62, .5), (5.5, 60, .5), (6, 62, 2)]:
-            s.pick(start + beat, pitch, length, 1 if length == 2 else .72)
-        s.pick(start + 8, root, 4, .66, low=True)
+            s.pulse(start + beat, pitch, length, 1 if length == 2 else .72)
+        s.pulse(start + 8, root, 4, .66, low=True)
         s.chord(start + 8, chord, 4, .47)
-    s.save_loop("menu", 2.1, .78, .26, .155)
+    s.save_loop("menu", 1.31, .92, 3, .57, .165)
 
 
 def chase(boss=False, major=False):
@@ -557,26 +674,26 @@ def chase(boss=False, major=False):
     score = MAJOR if major else RAG
     if major:
         bpm, swing = 123, .595
-    s = Steel(bpm, 4 * len(score), 731 if boss else 535)
+    s = Synth(bpm, 4 * len(score), 731 if boss else 535)
 
     def pulse(eighth):
         return eighth // 2 + (swing if eighth % 2 else 0)
 
     for bar, (left, melody) in enumerate(score):
         offset = 4 * bar
-        # Orchestrate the printed left hand as plucked bass and short
-        # piano chords, with the guitar damping the chord's initial edge.
+        # Orchestrate the printed left hand as synth bass and short
+        # glass chords with a pulse transient on the same attacks.
         for beat, notes in enumerate(left):
             if isinstance(notes, int):
                 # Select the upper note of very low printed bass octaves.
                 bass = notes + 12 if notes < 36 else notes
-                s.pick(offset + beat, bass, .86, 1.03, low=True)
-                s.pick(offset + beat, notes + 12, .56, .20)
+                s.pulse(offset + beat, bass, .86, 1.03, low=True)
+                s.pulse(offset + beat, notes + 12, .56, .20)
             else:
                 for j, note in enumerate(notes):
                     at = offset + beat + .011 * j
-                    s.tine(at, note, .39 if boss else .56, .17)
-                    s.pick(at, note, .23, .19 if boss else .13, mute=True)
+                    s.glass(at, note, .39 if boss else .56, .17)
+                    s.pulse(at, note, .23, .19 if boss else .13, mute=True)
 
         # Trade lead timbres at the eight-bar phrase boundary. In the
         # two-voice measures the upper answer takes over the melody.
@@ -588,18 +705,18 @@ def chase(boss=False, major=False):
             lag = .017 if not boss else .009
             duration = length * (.89 if end - pos > 1 else .76)
             level = (1.09 if pos in (3, 7) else .92) * s.rng.uniform(.96, 1.04)
-            guitar = (bar >= 8) != boss
-            s.tine(start + lag, note - 12, duration, level * (.17 if guitar else .52))
+            front = (bar >= 8) != boss
+            s.glass(start + lag, note - 12, duration, level * (.17 if front else .52))
             # Bring the printed melody back up on the high replies in the
-            # faster pass, while keeping the electric piano down an octave.
+            # faster pass, while keeping the glass voice down an octave.
             register = 0 if boss and pos >= 5 and bar % 8 in (1, 3, 5) else -12
-            s.pick(start + lag, note + register, duration, level * (.81 if guitar else .19))
+            s.pulse(start + lag, note + register, duration, level * (.81 if front else .19))
     if major:
-        s.save_loop("run_stride", 1.21, .33, .048, .18)
+        s.save_loop("run_stride", 1.15, .37, 5, .93, .184)
     elif boss:
-        s.save_loop("boss", 1.62, .34, .045, .195)
+        s.save_loop("boss", 1.44, .41, 7, .94, .198)
     else:
-        s.save_loop("run", 1.30, .37, .065, .182)
+        s.save_loop("run", 1.21, .55, 4, 1.04, .185)
 
 
 # Magnetic Rag p.1, first strain through the first ending. For the voices
@@ -644,7 +761,7 @@ def gnossienne(third=False):
                   (8, 71, .5), (8.5, 71, .5), (9, 71, 1)]
         melody = phrase + [(b + 16, n, d) for b, n, d in phrase]
         left *= 2
-        s = Steel(83, 32, 9886, 0)
+        s = Synth(83, 32, 9886, 0)
     else:
         # No.1, through the long F, with small grace notes omitted.
         left = [(41, (53, 60, 65))] * 6 + [(48, (53, 55, 60))] + [(41, (53, 60, 65))] * 2
@@ -653,16 +770,16 @@ def gnossienne(third=False):
         melody += [(4, 69, 2), (6, 69, 2), (12, 76, 2), (14, 76, 2),
                    (20, 69, 2), (22, 67, 2), (24, 67, 1), (25, 67, 2.5),
                    (28, 67, 1), (29, 65, 7)]
-        s = Steel(81, 36, 9884, -1)
+        s = Synth(81, 36, 9884, -1)
     for i, (bass, chord) in enumerate(left):
-        s.pick(4*i, bass, 3.94, .85, low=True)
+        s.pulse(4*i, bass, 3.94, .85, low=True)
         for onset, duration in [(1, 1.8), (3, .85)]:
             for j, n in enumerate(chord):
-                s.tine(4*i + onset + .016*j, n, duration, .125 if onset == 1 else .092)
+                s.glass(4*i + onset + .016*j, n, duration, .125 if onset == 1 else .092)
     for b, n, d in melody:
-        s.tine(b + .021, n - 12, d * .94, .42 if third else .24)
-        s.pick(b + .023, n - 12, d * .97, .29 if third else .74)
-    s.save_loop("menu_satie3" if third else "menu_satie1", 1.15, .65, .09, .155)
+        s.glass(b + .021, n - 12, d * .94, .42 if third else .24)
+        s.pulse(b + .023, n - 12, d * .97, .29 if third else .74)
+    s.save_loop("menu_satie3" if third else "menu_satie1", 1.05, .82, 4 if third else 3, .86, .165)
 
 
 def prelude(boss=False):
@@ -675,7 +792,7 @@ def prelude(boss=False):
     # mm. 1–16 and 17–36 respectively
     bars = [a, a, a, b, a, a, a, c, d, d, e, f, d, d]
     bars += [e, f, a, a, a, b] if boss else [g, h]
-    s = Steel(145 if boss else 107, len(bars) * 3, 1725 if boss else 1622)
+    s = Synth(145 if boss else 107, len(bars) * 3, 1725 if boss else 1622)
     for bar, pitches in enumerate(bars):
         accent = boss and bar in (8, 9, 10, 12, 13, 14, 16, 17, 18)
         swell = .82 + .05 * (bar % 4)
@@ -684,19 +801,19 @@ def prelude(boss=False):
             level = (1 if slot else 1.16) * swell
             if slot == 0:
                 bass = (31 if bar >= 16 else 38) if accent else note
-                s.pick(beat, bass, .45, level * .91, low=True)
+                s.pulse(beat, bass, .45, level * .91, low=True)
                 if accent:
                     chord = (67, 70, 74, 79) if bar >= 16 else (62, 66, 69, 74)
                     s.chord(beat, chord, .22, .37)
-            s.tine(beat, note, .35, level * (.13 if boss else .37))
-            s.pick(beat, note, .34, level * (.9 if boss else .47))
-            s.pick(beat + .25, 62, .19, .29 if boss else .21, mute=True)
+            s.glass(beat, note, .35, level * (.13 if boss else .37))
+            s.pulse(beat, note, .34, level * (.9 if boss else .47))
+            s.pulse(beat + .25, 62, .19, .29 if boss else .21, mute=True)
             if boss:
-                s.pick(beat + .25, 74, .16, .24, mute=True)
+                s.pulse(beat + .25, 74, .16, .24, mute=True)
     if boss:
-        s.save_loop("boss_prelude", 1.63, .37, .04, .194)
+        s.save_loop("boss_prelude", 1.42, .32, 7, .69, .196)
     else:
-        s.save_loop("run_prelude", 1.19, .48, .081, .18)
+        s.save_loop("run_prelude", 1.17, .53, 5, .61, .18)
 
 
 def bach():
@@ -721,15 +838,15 @@ def bach():
         ((65, 60, 58, 57), (51, 57, 55, 53)),
         ((65, 62, 60, 59), (50, 53, 51, 56)),
     ]
-    s = Steel(127, 64, 847, 0)
+    s = Synth(127, 64, 847, 0)
     for bar, (right, left) in enumerate(score):
         for i, slot in enumerate((0, 1, 2, 1, 3, 1, 2, 1) * 2):
             beat = bar * 4 + .25*i
-            s.pick(beat, left[slot] - 12, .23, 1.04 if slot == 0 else .54, low=True)
+            s.pulse(beat, left[slot] - 12, .23, 1.04 if slot == 0 else .54, low=True)
             level = (1.1 if slot in (0, 3) else .77) * (1 if i < 8 else .92)
-            s.tine(beat, right[slot], .23, level * .35)
-            s.pick(beat, right[slot], .21, level * .71, mute=slot == 1)
-    s.save_loop("boss_bach", 1.45, .30, .064, .19)
+            s.glass(beat, right[slot], .23, level * .35)
+            s.pulse(beat, right[slot], .21, level * .71, mute=slot == 1)
+    s.save_loop("boss_bach", 1.39, .38, 6, .91, .193)
 
 
 def effects_preview():
@@ -740,10 +857,11 @@ def effects_preview():
     events = [(.18, "graze", -12), (1.12, "graze", -12), (2.2, "shell_pop", -10.5)]
     events += [(3.05 + i*.5, "volley", -15.5) for i in range(3)]
     powers = ["return", "pipette", "zip", "eraser", "bloom", "storm",
-              "bubbles", "shutter", "helix", "pin", "hinge", "comet"]
+              "bubbles", "shutter", "helix", "pin", "hinge", "comet",
+              "train", "snowball", "sandwich", "butterfly", "relay", "crown"]
     gains = {"return": -14, "pipette": -14, "eraser": -13, "pin": -12, "comet": -14}
     events += [(4.85 + i*.85, cue, gains.get(cue, -13)) for i, cue in enumerate(powers)]
-    mix = np.zeros(round(15.05 * RATE))
+    mix = np.zeros(round((events[-1][0] + .85) * RATE))
     for stamp, name, db in events:
         with wave.open(str(OUT / (name + ".wav")), "rb") as clip:
             assert clip.getnchannels() == 1 and clip.getframerate() == RATE
@@ -754,7 +872,7 @@ def effects_preview():
     mix = mix * .83 / np.abs(mix).max()
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE),
            "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "128k",
-           "-metadata", "title=Julius · Graze / Shield / Volley / Tools 36–47", str(out)]
+           "-metadata", "title=Julius · Graze / Shield / Volley / Tools 36–53", str(out)]
     subprocess.run(cmd, input=mix.astype("<f4").tobytes(), check=True)
 
 
@@ -779,7 +897,7 @@ def preview():
         elapsed += duration - .3
     filters.append(f"[a0]afade=t=out:st={elapsed-.15}:d=0.45[out]")
     command += ["-filter_complex", ";".join(filters), "-map", "[out]", "-c:a", "libmp3lame",
-                "-b:a", "192k", "-metadata", "title=Julius · Menu / Flight / Boss",
+                "-b:a", "192k", "-metadata", "title=Julius · Synth · Menu / Flight / Boss",
                 "-metadata", "artist=Isaac Albéniz · Erik Satie · Scott Joplin · J. S. Bach",
                 "-metadata", "comment=Public domain piano excerpts adapted by Julius",
                 str(target)]

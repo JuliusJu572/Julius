@@ -45,7 +45,9 @@ func load_disk():
 		if not parsed is Dictionary or parsed.is_empty(): continue
 		for key in data:
 			if not parsed.has(key): continue
-			if data[key] is int and (parsed[key] is float or parsed[key] is int):
+			if key=="items" and parsed[key] is String and parsed[key].is_valid_int():
+				data.items=int(parsed[key]) & Medals.COMPLETE_CATALOG
+			elif data[key] is int and (parsed[key] is float or parsed[key] is int):
 				data[key] = int(parsed[key])
 			elif typeof(data[key]) == typeof(parsed[key]):
 				data[key] = parsed[key]
@@ -60,7 +62,10 @@ func save():
 	if not file:
 		push_error("Could not open temporary save")
 		return
-	var stored := file.store_string(JSON.stringify(data, "", true, true))
+	# JSON.parse reads numbers as doubles. Bit 53 and bit 0 must coexist.
+	var checkpoint:Dictionary=data.duplicate()
+	if int(checkpoint.items)>=(1<<53):checkpoint.items=str(checkpoint.items)
+	var stored := file.store_string(JSON.stringify(checkpoint, "", true, true))
 	file.close()
 	if not stored:
 		push_error("Could not write temporary save")

@@ -7,7 +7,6 @@ const SPINE := Color("559efd")
 const GRIP := Color("3470ec")
 const HOT := Color("f44334")
 const GOLD := Color("ffcf37")
-const BLUE := Color("2765f3")
 const NAVY := Color("153754")
 const SILVER := Color("a6b3bf")
 const WHITE := Color.WHITE
@@ -24,7 +23,6 @@ static func pool(a, area) -> void:
 
 static func draw(a) -> void:
 	var clock: float = a.elapsed if a.view_motion else 0.0
-	if a.buffs.has(13): _web(a, clock, smoothstep(0, .33, a.buffs[13]))
 	if a.buffs.has(14): _spinner(a, a.player, clock)
 	if a.buffs.has(19):
 		var face: float = a.hunter.angle_to_point(a.nearest(a.hunter))
@@ -137,38 +135,6 @@ static func _bulb(a, p: Vector2, r: float, left: float, t: float) -> void:
 		var start := Vector2(0,-5)+v*28
 		a.line(start,start+v*(7+warm*6),lamp,3)
 	a.draw_set_transform(ZERO)
-
-
-# A very light six-spoke net stretched to the arena, with a small spider
-# traveling down one silk thread. Keep the contrast well below live dots.
-static func _web(a, t: float, alpha: float) -> void:
-	var center := Vector2(200,302)
-	var corners := [Vector2(200,0),Vector2(400,70),Vector2(400,506),
-		Vector2(200,620),Vector2(0,565),Vector2(0,106)]
-	var thread := Color(BLUE,.17 * alpha)
-	for i in corners.size():
-		var v: Vector2 = corners[i]-center
-		var n: Vector2 = corners[(i+1)%corners.size()]-center
-		a.line(center,corners[i],thread,1.1)
-		for k in 4:
-			var width := .28 + .21*k + .012*sin(t*3+k)
-			var arc := PackedVector2Array()
-			for j in 11:
-				var u := j/10.0
-				arc.append(center+v.lerp(n,u)*width*(1.0-.52*u*(1-u)))
-			a.draw_polyline(arc,thread,1.15,true)
-	var p := Vector2(200,72+12*sin(t*2.3))
-	var tint := Color(INK,alpha*.81)
-	a.line(Vector2(200,0),p,Color(INK,.47*alpha),1.4)
-	for side in [-1,1]:
-		for i in 4:
-			var y := -8.0 + i*5
-			a.path([p+Vector2(3*side,y*.52),p+Vector2((10+2*(i%2))*side,y),
-				p+Vector2(15*side,y*1.43+1.7*sin(t*8+i*PI))], tint, 1.8)
-	a.disk(p+Vector2(0,-3),7.5,tint)
-	a.disk(p+Vector2(0,5),5.2,tint)
-	for sign_x in [-1,1]:
-		a.disk(p+Vector2(sign_x*2,6),1.3,Color(WHITE,alpha))
 
 
 # Two folded, counter-rotating paper pinwheels. The four gold tabs turn

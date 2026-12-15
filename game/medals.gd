@@ -7,7 +7,8 @@ const COLLECT := 4
 const LAST := 255
 const ROOM_MASK := FINISH | CLEAN | COLLECT
 const MEDAL_MASK := (1 << 30) - 1
-const COMPLETE_CATALOG := (1 << 48) - 1
+const TOTAL_ITEMS := 54
+const COMPLETE_CATALOG := (1 << TOTAL_ITEMS) - 1
 
 # Stable indices for the bits stored in flight.json. Append new entries only.
 const CATALOG := [
@@ -40,7 +41,7 @@ const CATALOG := [
 	["身无长物", "不拾道具通过首领关"],
 
 	["六角拼图", "拾取 12 种不同道具"],
-	["全都试过", "在正式飞行中拾遍 48 种道具"],
+	["全都试过", "在正式飞行中拾遍 54 种道具"],
 	["纸飞机队", "用全部 8 架飞机完成无尽飞行"],
 	["三星入手", "在同一关集齐三颗星"],
 	["群星闪耀", "集齐一整章的 45 颗星"],
@@ -112,7 +113,7 @@ static func _historical(data: Dictionary) -> int:
 		data.cleared >= 15, data.cleared >= 100, data.cleared >= 240,
 		data.cleared == LAST,
 	], 0)
-	flags |= _mask_for_checks([items >= 12, items == 48, pilots == 8], 24)
+	flags |= _mask_for_checks([items >= 12, items == TOTAL_ITEMS, pilots == 8], 24)
 	if data.room_stars.size() > 0:
 		var star_sets := 0
 		var chapter_sets := 0

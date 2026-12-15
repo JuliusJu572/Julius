@@ -37,7 +37,7 @@ func _empty() -> Arena:
 
 
 func _test_pickups() -> void:
-	_check(Arena.ITEMS.size() == 48, "item catalog")
+	_check(Arena.ITEMS.size() == 54, "item catalog")
 	for id in Arena.ITEMS.size():
 		var arena := _empty()
 		var found := []
@@ -60,7 +60,7 @@ func _test_pickups() -> void:
 				_check(arena.shield == 1, "shield")
 			23:
 				_check(arena.kills > 0 or not arena.buffs.is_empty() or not arena.pools.is_empty(), "surprise")
-			36,37,38,40,42,43,44,47:
+			36,37,38,40,42,43,44,47,48,49,50,51:
 				_check(arena.picked_id==id and arena.picked_time>0, "pickup feedback")
 			_:
 				_check(arena.buffs.has(id), "timed item %d" % id)

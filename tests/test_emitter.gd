@@ -67,21 +67,21 @@ func test_schedule() -> void:
 		check(shots.size() == [14, 20, 15, 10][index], "complete first motif %d" % index)
 		match index:
 			Emitter.Shape.RING:
-				check(shots.all(func(d): return absf(d.v.length()-91) < .01), "uniform radial speed")
+				check(shots.all(func(d): return absf(d.v.length()-168.35) < .01), "uniform radial speed")
 			Emitter.Shape.STAR:
-				check(shots.filter(func(d): return d.v.length() > 105).size() == 5,
+				check(shots.filter(func(d): return d.v.length() > 165).size() == 5,
 					"five distinct tips expand faster than the inset corners")
-				check(shots.filter(func(d): return d.v.length() < 55).size() == 5, "five star valleys")
+				check(shots.filter(func(d): return d.v.length() < 85).size() == 5, "five star valleys")
 			Emitter.Shape.SURF:
-				check(shots.all(func(d): return d.v.y > 0), "the wave faces into the playfield")
-				check(shots[1].v.y > shots[5].v.y and shots[9].v.y > shots[13].v.y,
+				check(shots.all(func(d): return d.v.y*e._down > 0), "the wave faces into the playfield")
+				check(absf(shots[1].v.y) > absf(shots[5].v.y) and absf(shots[9].v.y) > absf(shots[13].v.y),
 					"two successive swells on one front")
 			Emitter.Shape.PULSE:
 				var speed: float = shots[0].v.length()
 				advance(a, 27)
 				check(shots[0].v.length() < speed * .6, "the pulse expands in alternating fast and slow phases")
 		advance(a, 325)
-		check(e.fired == [3, 2, 3, 4][index], "bounded repeated bursts %d" % index)
+		check(e.fired == [7, 6, 7, 8][index], "bounded repeated bursts %d" % index)
 		check(a.dots.filter(func(d): return d.has("source")).size() == 1, "at most one live source")
 		advance(a, 110)
 		check(e.source.is_empty() and not a.dots.any(func(d): return d.has("source")),
@@ -131,6 +131,8 @@ func test_destroyed_source() -> void:
 
 	a = fresh()
 	a.emitter.issued = Emitter.Shape.PULSE
+	a.emitter._plan(a)
+	a.emitter.marker=Vector2(200,132)
 	advance(a, 82)
 	var pulse: Dictionary = children_of(a, a.emitter.source.source)[0]
 	var speed: float = pulse.v.length()
@@ -141,7 +143,7 @@ func test_destroyed_source() -> void:
 	a.free()
 
 	a = fresh()
-	advance(a, 188)
+	advance(a, 112)
 	var left := a.dots.size() - 1
 	a.pickup(0, a.emitter.source.p)
 	check(left > 0 and a.dots.size() == left and a.emitter.source.is_empty(),
@@ -164,6 +166,8 @@ func test_exclusions() -> void:
 		check(a.emitter.source.is_empty() and a.emitter.issued == 0, "no emitter during " + mode)
 		a.free()
 	var arena := fresh()
+	arena.emitter._plan(arena)
+	arena.emitter.marker=Vector2(200,132)
 	advance(arena, 110)
 	var owner: int = arena.emitter.source.source
 	arena.director.next_visit = arena.elapsed + 2.4
@@ -248,8 +252,8 @@ func test_streams() -> void:
 					check(absf(rad_to_deg(next[0].angle())-21.6) < .01, "spiral pitch at half sampling rate")
 		check(correct and colors.size() >= 5, "ordinary palette and calibrated speed")
 		check(radii.size() == 2 and radii.has(5.8) and radii.has(7.4), "two dot diameters")
-		check(peak <= 140 and e.source.is_empty(), "reserve and timeout")
-		check(e.fired == (90 if shape == Emitter.Shape.SPIRAL else 20), "stream timing")
+		check(peak <= (140 if shape==Emitter.Shape.SPIRAL else Emitter.DENSE_LIMIT) and e.source.is_empty(), "reserve and timeout")
+		check(e.fired == (90 if shape == Emitter.Shape.SPIRAL else 36), "stream timing")
 		check(not children_of(a, owner).is_empty(), "expiry swallowed live dots")
 		print("Stream %d at %s: %d dots released, peak %d, %d colors." % [shape, origin, emitted, peak, colors.size()])
 		a.free()
@@ -257,9 +261,9 @@ func test_streams() -> void:
 	var busy := fresh()
 	busy.emitter.issued = Emitter.Shape.CROSS
 	advance(busy, 2)
-	for i in 133: busy.add_dot(Vector2(8, 20), Vector2.ZERO, 0, 5)
+	for i in Emitter.DENSE_LIMIT-5: busy.add_dot(Vector2(8, 20), Vector2.ZERO, 0, 5, 10., 0., true)
 	advance(busy, 55)
-	check(busy.emitter.fired == 1 and busy.dots.size() == 134, "dense board received a partial cross")
+	check(busy.emitter.fired == 1 and busy.dots.size() == Emitter.DENSE_LIMIT-4, "dense board received a partial cross")
 	busy.free()
 
 
@@ -313,7 +317,7 @@ func test_live_schedule() -> void:
 		if not locked.is_finite():
 			a.free()
 			return
-		check(locked.x >= 114 and locked.x <= 275 and locked.y >= 62 and locked.y <= 159, "live warning bounds")
+		check(Rect2(48,52,304.01,516.01).has_point(locked), "live warning bounds")
 		if mode == "camp":
 			a.player = locked
 			a.target = locked
@@ -349,17 +353,21 @@ func trial(shape: int, phrase := 0) -> Arena:
 	a.setup(0, 0, {"seed":177,"practice_pattern":shape,"phrase":phrase}, Profile.new().data)
 	a.paint.enabled = false
 	a.safe = 300
+	# Freeze only these geometric controls. Real placement has its own seed sweep.
+	a.emitter._plan(a)
+	a.emitter.marker=Vector2(200,132)
+	a.emitter._down=1.
 	return a
 
 
 func test_catalog() -> void:
 	var names := {}
-	var sizes := [14,20,15,10,1,12,66,51,42,36,32,24,20,26,60,51,44,55,54,30]
-	var counts := [3,2,3,4,90,20,3,2,2,3,3,4,4,3,3,3,3,3,2,4]
-	for column in [Emitter.TITLES, Emitter.PACE, Emitter.RATINGS, Emitter.TIMES]:
-		check(column.size() == 20, "catalog column covers all twenty sources")
-	check(Emitter.Shape.size() == 20, "twenty distinct enum values")
-	for shape in 20:
+	var sizes := [14,20,15,10,1,12,66,51,42,36,32,24,20,26,60,51,44,55,54,30,7,14,28,44,25,36,19,42,30,21]
+	var counts := [9,8,9,10,90,36,9,6,8,9,9,12,10,9,7,8,8,8,7,10,22,13,9,8,9,8,11,7,8,12]
+	for column in [Emitter.TITLES, Emitter.PACE, Emitter.RATINGS, Emitter.CADENCE]:
+		check(column.size() == 30, "catalog covers every formation")
+	check(Emitter.Shape.size() == 30, "thirty distinct enum values")
+	for shape in 30:
 		var title: String = Emitter.TITLES[shape]
 		check(not title.is_empty() and not names.has(title), "unique shape name %s" % title)
 		names[title] = true
@@ -402,13 +410,13 @@ func test_gap_and_words() -> void:
 	for beat in 3:
 		var rays: PackedVector2Array = e._velocities()
 		var axis := Vector2.from_angle(e.previous_gap+beat*.52)
-		check(rays.size() == 66 and Array(rays).all(func(v): return absf(v.length()-115)<.01),
+		check(rays.size() == 66 and Array(rays).all(func(v): return absf(v.length()-175.95)<.01),
 			"one regular 66-dot front")
 		var clear := true
 		for v in rays:
 			if absf(axis.angle_to(v)) < .34: clear = false
 		check(clear and absf(axis.angle_to(rays[0])-.3443)<.001, "real traversable opening shifts by .52 rad")
-		advance(gap, 60 if beat == 0 else 68)
+		advance(gap, 51 if beat == 0 else 49)
 	check(e.fired == 3 and e.featured & 1, "three rotating gap fronts")
 	gap.free()
 
@@ -437,11 +445,15 @@ func test_gap_and_words() -> void:
 			var column:=int((pixels[i].x+2*words[1].length()-1)/4)
 			consistent=consistent and palette.get_or_add(column,formation[i].col)==formation[i].col
 		check(consistent and palette.size()==words[1].length(),"each letter has one ink color")
-		advance(a, 86)
+		advance(a, 53)
+		var pair:=children_of(a,owner)
+		check(pair.size()>formation.size() and pair.all(func(d):return d.has("unfold")),
+			"the second line starts opening before the first finishes")
+		advance(a, 33)
 		var next := children_of(a,owner).filter(func(d): return d.has("unfold"))
 		check(a.emitter.last_word == words[0] and next.size() == Emitter.Letters.pixels(words[0]).size(),
 			"top line %s" % words[0])
-		check(formation.all(func(d): return d.v == Vector2(0,92) and not d.has("unfold")),
+		check(formation.all(func(d): return d.v == Vector2(0,150) and not d.has("unfold")),
 			"first line has finished opening and drifts vertically")
 		advance(a, 22)
 		a.burst(a.emitter.source.p, 3, a.MINT)
@@ -449,7 +461,7 @@ func test_gap_and_words() -> void:
 		var top_y:float=next.map(func(d):return d.p.y).max()
 		var bottom_y:float=formation.map(func(d):return d.p.y).min()
 		check(top_y+10<bottom_y,"both lines readable top to bottom for %s"%words[0])
-		check(next.all(func(d): return a.dots.has(d) and d.v == Vector2(0,92) and not d.has("unfold")),
+		check(next.all(func(d): return a.dots.has(d) and d.v == Vector2(0,150) and not d.has("unfold")),
 			"the second line opens after its source is gone")
 		a.free()
 
@@ -482,7 +494,7 @@ func test_changing_pace() -> void:
 				check(trace[63] == 0 and trace[75] == 0 and positions[63] == positions[75] and trace[85]>1.6,
 					"the rose halts, then bursts outward")
 			Emitter.Shape.CLOVER:
-				check(trace[0]>1.5 and trace[53]<trace[0] and trace[104]<.7, "fast entry and gentle coast")
+				check(trace[0]>1.5 and trace[53]<trace[0] and trace[104]>1.2, "burst, brief brake, then brisk cruise")
 			Emitter.Shape.BUTTERFLY:
 				check(trace[2]>1.2 and trace[14]<.6 and trace[25]>1.14 and trace[51]<.6,
 					"distinct flapping double beat")
@@ -512,7 +524,48 @@ func test_changing_pace() -> void:
 	stopped.free()
 
 
+func test_source_positions() -> void:
+	var a:=fresh(0,true)
+	a.player=Vector2(200,310)
+	for practice_mode in [true,false]:
+		for shape in Emitter.Shape.size():
+			var quadrants:={}
+			var valid:=true
+			for value in 64:
+				var e:=Emitter.new()
+				e.schedule_live(value)
+				e.pattern=shape
+				if practice_mode:
+					e.live=false
+					e.practice=shape
+				e._plan(a)
+				var p:=e.marker
+				valid=valid and Rect2(48,52,304.01,516.01).has_point(p) and p.distance_to(a.player)>=145
+				valid=valid and e._down*(310-p.y)>=0
+				quadrants[Vector2i(int(p.x>=200),int(p.y>=310))]=true
+			check(valid and quadrants.size()==4,"visible sites in all quadrants, shape %d"%shape)
+	# Both lines must be upright regardless of the launch hemisphere.
+	for y in [132.,488.]:
+		var letters:=trial(Emitter.Shape.WORDS)
+		letters.player=Vector2(24,575)
+		letters.target=letters.player
+		letters.emitter.marker=Vector2(216,y)
+		letters.emitter._down=1.0 if y<310 else -1.
+		advance(letters,186)
+		var first:=children_of(letters,1)
+		advance(letters,117)
+		var second:=children_of(letters,1).filter(func(d):return d.age<1.35)
+		var top:=first if y>310 else second
+		var bottom:=second if y>310 else first
+		check(top.size()==47 and bottom.size()==51,"HELLO above WORLD")
+		if not top.is_empty() and not bottom.is_empty():
+			check(top[0].p.y+65<bottom[0].p.y and top[0].p.y<top[8].p.y,"readable vertical order")
+		letters.free()
+	a.free()
+
+
 func _run() -> void:
+	test_source_positions()
 	test_schedule()
 	test_destroyed_source()
 	test_exclusions()

@@ -13,9 +13,15 @@ const ITEMS := [
 	["双螺旋", "两条交织的彩带沿机头飞出"],
 	["图钉", "沿途钉下图钉，彩点靠近就爆开"],
 	["折尺", "拖动飞机，用连到纸心的折尺清场"],
-	["彗星", "三颗彗星依次砸向附近彩点"]
+	["彗星", "三颗彗星依次砸向附近彩点"],
+	["纸火车", "小火车沿弯轨穿过拾取点"],
+	["滚雪球", "滚向最近的彩点，吃得越多滚得越大"],
+	["三明治", "两片面包从上下夹住彩点"],
+	["纸蝶", "两只纸蝶沿左右蝶翼划过彩点"],
+	["红绿灯", "红灯让追兵停下，绿灯放行"],
+	["纸皇冠", "擦弹赚一枚金币，震开身边的彩点"]
 ]
-const DURATION := {39: 4.4, 41: 3.8, 45: 6.4, 46: 4.3}
+const DURATION := {39: 4.4, 41: 3.8, 45: 6.4, 46: 4.3, 52: 4.8, 53: 5.8}
 const F := preload("res://game/feedback.gd")
 const CENTER := Vector2(200, 310)
 const PHOTO := Vector2(100, 60)
@@ -51,6 +57,20 @@ var target := Vector2.ZERO
 var start := Vector2.ZERO
 var fall := 0.0
 var hit_cd := 0.0
+var station := Vector2.ZERO
+var train := -1.0
+var ball := Vector2.ZERO
+var roll := Vector2.ZERO
+var snow := 0.0
+var toast := Vector2.ZERO
+var squeeze := 0.0
+var garden := Vector2.ZERO
+var flight := -1.0
+var signal_time := 0.0
+var stopped := false
+var last_graze := 0
+var prize := 0.0
+var earned_at := Vector2.ZERO
 
 
 func activate(a, id: int, p: Vector2, scale_t: float) -> void:
@@ -108,6 +128,25 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 		47:
 			comets = 3
 			_aim(a)
+		48:
+			station = p
+			train = 0.0
+		49:
+			ball = p
+			snow = 12.0
+			roll = p.direction_to(a.nearest(p))
+			if roll == Vector2.ZERO: roll = Vector2.from_angle(a.angle)
+		50:
+			toast = p.clamp(Vector2(60,119),Vector2(340,501))
+			squeeze = 1.0
+		51:
+			garden = p.clamp(Vector2(96,109),Vector2(304,539))
+			flight = 0.0
+		52:
+			signal_time = 0.0
+		53:
+			last_graze = a.grazes
+			prize = 0.0
 
 
 # Collision and art share the same two endpoints. The arena calls erase_ahead
@@ -152,6 +191,47 @@ func _aim(a) -> void:
 
 func _helix(at: float, side: float) -> Vector2:
 	return spool + axis*at + axis.orthogonal() * (side*34*sin(at*.036))
+
+
+# Three cars share a rail through the actual pickup. The nearest edge is
+# the entrance. A later car can catch an arrival missed by the locomotive.
+func _rail(x: float) -> Vector2:
+	return Vector2(x,clampf(station.y+34*sin((x-station.x)*PI/137),11,609))
+
+
+func _car(at: float, i: int) -> Vector2:
+	var x := at-20-34*i
+	return _rail(x if station.x<=200 else 400-x)
+
+
+func _bread(u: float) -> float:
+	return 8+99*(1-smoothstep(0,.86,1-u))
+
+
+func _wing(t: float, side: float) -> Vector2:
+	var upper := t<.5
+	var bend := sin(TAU*t)
+	var width := (92 if upper else 68)*absf(bend)
+	var height := (-90 if upper else 66)*sin(PI*t*2)*sin(PI*t*2)
+	# A loop needs two different paths between wing root and wing tip.
+	return garden+Vector2(width*side,height+25*sin(2*TAU*t))
+
+
+func _lights(a, dt: float) -> void:
+	var red: bool = a.buffs.has(52) and fposmod(signal_time,1.6)<1.0
+	signal_time += dt
+	if not red and not stopped: return
+	stopped = red
+	for d in a.dots:
+		if red:
+			if d.kind not in [1,5] or d.has("formation") or d.has("source") or d.has("volley"): continue
+			if d.has("halted") or d.warm>0: continue
+			d.halted = d.v
+			d.speed = 0.0
+		elif d.has("halted"):
+			d.v = d.halted
+			d.speed = d.v.length()
+			d.erase("halted")
 
 
 func step(a, dt: float) -> void:
@@ -228,6 +308,42 @@ func step(a, dt: float) -> void:
 			a.burst(target, 63, F.RED)
 			comets -= 1
 			if comets > 0: _aim(a)
+	if train>=0:
+		var previous_train := train
+		train += 261*dt
+		for i in 3: _sweep(a,_car(previous_train,i),_car(train,i),12)
+		if train>508: train = -1
+	if snow>0:
+		var from := ball
+		var before: int = a.kills
+		ball += roll*244*dt
+		_sweep(a,from,ball,snow)
+		snow = minf(37,snow+2.5*(a.kills-before))
+		if not Rect2(-38,-38,476,696).has_point(ball): snow = 0
+	if squeeze>0:
+		var before := _bread(squeeze)
+		squeeze = maxf(0,squeeze-dt)
+		var after := _bread(squeeze)
+		var edge := Vector2(51,0)
+		for side in [-1,1]:
+			var p := toast + Vector2(0,side*(before+after)*.5)
+			_sweep(a,p-edge,p+edge,9+(before-after)*.5)
+	if flight>=0:
+		var end := minf(1,flight+dt/1.8)
+		# Subdivide the curved path when a long frame crosses a turn.
+		while flight<end:
+			var next := minf(end,flight+.02)
+			for side in [-1,1]: _sweep(a,_wing(flight,side),_wing(next,side),12)
+			flight = next
+		if flight>=1: flight = -1
+	if a.buffs.has(52) or stopped: _lights(a,dt)
+	prize -= dt
+	if a.buffs.has(53) and a.grazes>last_graze:
+		last_graze = a.grazes
+		earned_at = a.player
+		prize = .45
+		a.coins += 1
+		a.burst(earned_at,52,F.AMBER)
 
 
 func draw(a) -> void:
@@ -334,3 +450,82 @@ func draw(a) -> void:
 		a.disk(p, 10, F.RED)
 		a.poly([p+n*.62,p-n*.62,p-dir*39], F.AMBER)
 		a.disk(p, 6, F.AMBER)
+	if train>=0: _draw_train(a)
+	if snow>0:
+		var tilt: float = 2*PI*a.elapsed if a.view_motion else -.3
+		a.draw_set_transform(ball,tilt,Vector2.ONE*snow)
+		a.disk(Vector2.ZERO,1.03,Color.WHITE)
+		a.ring(Vector2.ZERO,.96,F.ICE,2.4/snow)
+		a.draw_arc(Vector2.ZERO,.74,.25,2.45,18,Color("a5e4ff"),2.8/snow,true)
+		for side in [-1,1]: a.disk(Vector2(.32*side,-.23),.105,F.INK)
+		a.poly([Vector2(-.16,-.05),Vector2(.49,.08),Vector2(-.16,.21)],F.AMBER)
+		a.draw_set_transform(Vector2.ZERO)
+	if squeeze>0:
+		for side in [-1,1]:
+			var at := toast+Vector2(0,side*_bread(squeeze))
+			a.box(Rect2(at-Vector2(55,10),Vector2(110,20)), Color("ffd47f"),9,2,Color("d87522"))
+			var inside := at-Vector2(0,7*side)
+			a.line(inside-Vector2(49,0),inside+Vector2(49,0),F.GREEN if side<0 else F.RED,4)
+			for i in range(-2,3):
+				var q := at+Vector2(i*19,i%2*3)
+				a.line(q-Vector2(2,1),q+Vector2(2,1),Color.WHITE,2)
+	if flight>=0:
+		for side in [-1,1]:
+			var tint := F.VIOLET if side<0 else F.PINK
+			var q := _wing(flight,side)
+			if flight>.001:
+				var path := []
+				for j in range(ceilf(flight*62)): path.append(_wing(j/62.,side))
+				path.append(q)
+				a.path(path,Color(tint,.55),2.5)
+			var heading := (_wing(minf(1,flight+.01),side)-_wing(maxf(0,flight-.01),side)).angle()
+			var flap := .85+.15*cos(flight*48) if a.view_motion else 1.0
+			a.draw_set_transform(q,heading,Vector2(1,flap))
+			for sign_y in [-1,1]:
+				var y: int = sign_y*12
+				a.poly([Vector2(0,0),Vector2(9,y),Vector2(-2,y*.82),Vector2(-8,y*.5)],tint)
+				a.poly([Vector2(0,0),Vector2(-2,y*.82),Vector2(-8,y*.5)],tint.darkened(.28))
+			a.line(Vector2(-6,0),Vector2(5,0),F.INK,2.4)
+			a.draw_set_transform(Vector2.ZERO)
+	if a.buffs.has(52):
+		var light: Vector2 = a.player+Vector2(27 if a.player.x<42 else -27,0)
+		a.box(Rect2(light-Vector2(7,14),Vector2(14,28)),F.INK,5,1.2,Color.WHITE)
+		a.disk(light-Vector2(0,6),4.3,F.RED if stopped else Color("5d4857"))
+		a.disk(light+Vector2(0,6),4.3,Color("475464") if stopped else F.GREEN)
+	if a.buffs.has(53):
+		var at: Vector2 = a.player+Vector2(0,24 if a.player.y<36 else -24)
+		a.draw_set_transform(at,0)
+		var crown := [Vector2(-12,-5),Vector2(-5,0),Vector2(0,-9),
+			Vector2(5,0),Vector2(12,-5),Vector2(8,6),Vector2(-8,6)]
+		a.poly(crown,F.AMBER)
+		crown.append(crown.front())
+		a.path(crown,F.INK,1.5)
+		a.disk(Vector2(0,1),2.3,F.RED)
+		a.draw_set_transform(Vector2.ZERO)
+	if prize>0 and a.view_motion:
+		a.glyph("coin",earned_at+Vector2(0,-42-(.45-prize)*66),.8)
+
+
+func _draw_train(a) -> void:
+	var forward := 1.0 if station.x<=200 else -1.0
+	for j in 20:
+		var q := _rail(20*j)
+		var end := _rail(20*j+9)
+		a.line(q,end,Color(F.BLUE,.42),1.8)
+	for i in range(2,-1,-1):
+		var q := _car(train,i)
+		if q.x < -20 or q.x > 420: continue
+		var heading := q.angle_to_point(_rail(q.x+6))
+		a.draw_set_transform(q,heading,Vector2(forward,1))
+		a.box(Rect2(-15,-9,30,17),F.BLUE if i==0 else F.ICE,4,1.5,F.INK)
+		if i==0:
+			a.box(Rect2(-14,-17,15,15),F.BLUE,3,1.5,F.INK)
+			a.box(Rect2(-11,-14,9,8),Color.WHITE,2)
+			a.line(Vector2(9,-9),Vector2(9,-15),F.INK,5)
+			a.line(Vector2(5,-15),Vector2(13,-15),F.INK,3)
+			a.disk(Vector2(12,-2),3,F.AMBER)
+		for x in [-8,8]:
+			if i>0: a.box(Rect2(x-4,-5,8,7),Color.WHITE,1)
+			a.disk(Vector2(x,8),4.8,F.INK)
+			a.disk(Vector2(x,8),2,F.AMBER)
+		a.draw_set_transform(Vector2.ZERO)

@@ -52,6 +52,12 @@ const FACES=[
 	preload("res://emoji/1f4cc.png"), # 📌
 	preload("res://emoji/1f4d0.png"), # 📐
 	preload("res://emoji/2604.png"), # ☄
+	preload("res://emoji/1f682.png"), # 🚂
+	preload("res://emoji/26c4.png"), # ⛄
+	preload("res://emoji/1f96a.png"), # 🥪
+	preload("res://emoji/1f98b.png"), # 🦋
+	preload("res://emoji/1f6a6.png"), # 🚦
+	preload("res://emoji/1f451.png"), # 👑
 ]
 const EDGE=Color("37394a")
 const LIFE=.72
@@ -99,7 +105,7 @@ static func bubble(a):
 	var alpha:=1.0-smoothstep(.59,LIFE,age)
 	var x:float=-1. if a.player.x>346 else 1.
 	var y:float=1. if a.player.y<68 else -1.
-	var extra:float=33. if a.buffs.has(24) else (14. if a.buffs.has(14) or a.buffs.has(33) or a.shield else 0.)
+	var extra:float=33. if a.buffs.has(24) else (14. if a.buffs.has(14) or a.buffs.has(33) or a.buffs.has(53) or a.shield else 0.)
 	var p:Vector2=(a.player+Vector2((24+extra*.55)*x,(32+extra+4*age)*y)).clamp(Vector2(21,23),Vector2(379,597))
 	var color=Color(EDGE,alpha)
 	a.draw_set_transform(p,0,Vector2.ONE*pulse)

@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --script tests/test_new_powers.gd
-## With a real renderer add -- --sheet=/tmp/tools.png for a 4 × 3 gameplay proof.
+## With a real renderer add -- --sheet=/tmp/tools.png for a 6 × 3 gameplay proof.
 const Arena := preload("res://game/arena.gd")
 const Extra := preload("res://game/new_powers.gd")
 const Profile := preload("res://game/profile.gd")
@@ -156,10 +156,113 @@ func geometry() -> void:
 	a.free()
 
 
+func paper_toys() -> void:
+	for x in [165,235]:
+		var a := fresh()
+		var rail := Vector2(x,310)
+		dot(a,rail)
+		dot(a,rail+Vector2.UP*44)
+		a.pickup(48,rail)
+		advance(a,48)
+		check(a.kills==1,"train crosses pickup from the closer edge")
+		dot(a,rail)
+		advance(a,75)
+		check(a.kills==2 and a.extra.train<0,"later carriage clears a new visitor")
+		a.free()
+	var a := fresh()
+	for i in 10: dot(a,ORIGIN+Vector2(0,-40-22*i))
+	dot(a,ORIGIN+Vector2(31,-267))
+	dot(a,ORIGIN+Vector2(53,-279))
+	a.pickup(49,ORIGIN)
+	advance(a,18)
+	check(a.kills>=2 and a.extra.snow>12 and a.extra.roll==Vector2.UP,"snowball gathers mass")
+	advance(a,55)
+	check(a.kills==11 and a.extra.snow==37,"a wider snowball reaches a point outside the starting path")
+	advance(a,40)
+	check(a.extra.snow==0,"snowball leaves the sheet")
+	a.free()
+	a = fresh()
+	for offset in [Vector2(-34,-74),Vector2(22,74),Vector2(44,0),Vector2(81,0)]:
+		dot(a,ORIGIN+offset)
+	a.pickup(50,ORIGIN)
+	advance(a,28)
+	check(a.kills==2,"both slices sweep toward the middle")
+	advance(a,36)
+	check(a.kills==3 and a.extra.squeeze==0,"sandwich closes without catching a distant dot")
+	a.free()
+	a = fresh()
+	for side in [-1,1]:
+		dot(a,ORIGIN+Vector2(92*side,-90))
+		dot(a,ORIGIN+Vector2(68*side,66))
+	dot(a,ORIGIN+Vector2.UP*74)
+	a.pickup(51,ORIGIN)
+	advance(a,34)
+	check(a.kills==2,"paired upper wings")
+	advance(a,78)
+	check(a.kills==4 and a.extra.flight<0,"lower wings close without a filled center")
+	a.free()
+	a = fresh()
+	var start := Vector2(60,388)
+	a.add_dot(start,Vector2.RIGHT*30,1,5)
+	var chaser: Dictionary = a.dots.back()
+	a.add_dot(Vector2(336,388),Vector2.LEFT*30,5,5)
+	var free: Dictionary = a.dots.back()
+	free.formation = true
+	a.pickup(52,ORIGIN)
+	advance(a,42)
+	check(chaser.p==start and free.p.x<320,"red stops pursuit but leaves a formation moving")
+	a.add_dot(Vector2(200,188),Vector2.DOWN*25,5,5,10,.08)
+	var new_dot: Dictionary = a.dots.back()
+	advance(a,10)
+	check(new_dot.warm==0 and new_dot.p.y==188 and new_dot.speed==0,"newly armed pursuit stops too")
+	advance(a,18)
+	check(chaser.p.x>62 and new_dot.p.y>190 and chaser.speed==30,"green restores both speeds")
+	advance(a,35)
+	check(a.extra.stopped and chaser.speed==0,"second stop")
+	a.buffs.erase(52)
+	a.step(DT)
+	check(not a.extra.stopped and chaser.speed==30 and not new_dot.has("halted"),"unfreeze on expiry")
+	a.free()
+	a = fresh()
+	a.pickup(53,ORIGIN)
+	advance(a,22)
+	a.add_dot(ORIGIN+Vector2(12,-23),Vector2.DOWN*110,0,5)
+	dot(a,ORIGIN+Vector2(43,0))
+	advance(a,28)
+	check(a.grazes==1 and a.coins==2 and a.kills==2 and not a.done,"a near miss earns a coin and clears the chase")
+	advance(a,45)
+	check(a.coins==2,"one payout per graze")
+	a.free()
+
+
+func pools() -> void:
+	var a := fresh()
+	for level in [0,6]:
+		a.level = level
+		var seen := {}
+		for i in 2400: seen[Arena.Tempo.choose_power(a)]=true
+		for id in range(48,54): check(seen.has(id),"power %d obtainable in mode %d"%[id,level])
+	for id in range(48,54):
+		check((id in Arena.Tempo.BOSS_POOL)==(id<52),"boss pool %d"%id)
+	var data: Dictionary = Profile.new().data
+	var medals := Profile.Medals
+	data.items=(1<<48)-1
+	medals.normalise(data)
+	check((int(data.medals)&(1<<25))==0,"old catalog alone cannot award the new completion")
+	data.medals|=1<<25
+	medals.normalise(data)
+	check((int(data.medals)&(1<<25))!=0,"keep an existing full-catalog medal")
+	data.medals=0
+	data.items=(1<<54)-1
+	medals.normalise(data)
+	check((int(data.medals)&(1<<25))!=0,"complete 54-item catalog")
+	a.free()
+
+
 func lifecycle() -> void:
-	check(Arena.ITEMS.size() == 48 and Extra.ITEMS.size() == 12, "item count")
+	check(Arena.ITEMS.size() == 54 and Extra.ITEMS.size() == 18, "item count")
 	var names := {}
-	for id in range(36,48):
+	for id in range(36,54):
 		var a := fresh()
 		var desc: Array = Arena.ITEMS[id]
 		check(desc == Extra.ITEMS[id-36] and not names.has(desc[0]), "consistency %d"%id)
@@ -178,7 +281,7 @@ func lifecycle() -> void:
 	var all := fresh()
 	for j in 155: dot(all,Vector2(18+30*(j%13),20+48*(j/13)), j%10)
 	for i in 3:
-		for id in range(36,48): all.pickup(id,ORIGIN)
+		for id in range(36,54): all.pickup(id,ORIGIN)
 	advance(all,420)
 	check(not all.done and all.kills+all.dots.size() == 155, "dense overlapping tools count each point once")
 	check(all.extra.pins.is_empty() and all.extra.bubbles.is_empty() and all.extra.petals.is_empty()
@@ -194,8 +297,8 @@ func sheet(file: String) -> void:
 	view.size = Vector2i(400,620)
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
-	var proof := Image.create(1600,1860,false,Image.FORMAT_RGBA8)
-	for index in 12:
+	var proof := Image.create(2400,1860,false,Image.FORMAT_RGBA8)
+	for index in 18:
 		var a := fresh()
 		a.reparent(view)
 		a.paint.enabled = true
@@ -205,18 +308,20 @@ func sheet(file: String) -> void:
 			if p.distance_to(a.player) > 45: dot(a,p,j%10)
 		a.player = Vector2(285,444) if index==10 else ORIGIN
 		a.target = a.player
+		if index==13:
+			for k in 8: dot(a,ORIGIN-Vector2(0,36+19*k),k)
 		a.pickup(36+index,a.player)
 		if index == 9:
 			for j in 3:
 				a.player += Vector2(-52,-44)
 				a.target = a.player
 				a.step(DT)
-		advance(a,[16,12,27,14,19,7,17,9,31,20,22,17][index])
+		advance(a,[16,12,27,14,19,7,17,9,31,20,22,17,47,39,29,70,23,19][index])
 		a.queue_redraw()
 		await RenderingServer.frame_post_draw
 		var page := view.get_texture().get_image()
 		if page.get_format()!=proof.get_format(): page.convert(proof.get_format())
-		proof.blit_rect(page,Rect2i(0,0,400,620),Vector2i(400*(index%4),620*(index/4)))
+		proof.blit_rect(page,Rect2i(0,0,400,620),Vector2i(400*(index%6),620*(index/6)))
 		a.free()
 	check(proof.save_png(file)==OK,"save proof")
 	view.free()
@@ -224,8 +329,10 @@ func sheet(file: String) -> void:
 
 func run() -> void:
 	geometry()
+	paper_toys()
+	pools()
 	lifecycle()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--sheet="): await sheet(arg.trim_prefix("--sheet="))
 	print("New powers: %d checks, %d errors."%[checks,errors])
-	quit(int(errors>0 or checks<60))
+	quit(int(errors>0 or checks<120))
