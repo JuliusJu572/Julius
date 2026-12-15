@@ -2,31 +2,44 @@
 
 ## 乐谱与改编
 
-配乐取自以下公版乐谱。项目根据历史印本手工录入选段，简化和弦、八度、声部与力度，用有限泛音的脉冲波和短促的拨弦音色重新渲染。所有循环均来自这些选段，没有使用原游戏音频、现成录音、现代编曲或外部音源库。
+三段音乐都改编自 Isaac Albéniz（伊萨克·阿尔贝尼斯）《西班牙之歌》Op. 232 第一首《前奏曲》（Prélude）。菜单先让独奏和低音和弦轮流出现。起飞时，旋律和反复拨响的同一个音交替，形成连续的十六分音符。进入 Boss 战后，速度加快，重音和弦插进原有节奏。
 
-| 文件 | 来源和改编 |
-|---|---|
-| `audio/menu.wav` | Scott Joplin《The Entertainer》第一段，保留第一结尾，87 BPM，约 22 秒。主音偏柔和。 |
-| `audio/run.wav` | 同曲第一、二段，取第二结尾，107 BPM，约 36 秒。主音的高频更明显。 |
-| `audio/boss.wav` | Edvard Grieg《In the Hall of the Mountain King》钢琴版，第 2 至 25 小节，154 BPM，约 37 秒。旋律和低声部移至手机扬声器更容易听清的音区。 |
+手工录谱依据巴塞罗那 Casa Dotesio 的钢琴谱，印版号 22。罗切斯特大学 Sibley 音乐图书馆将[馆藏扫描件](https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=12871)标为公版。[IMSLP 版本记录](https://imslp.org/wiki/Chants_d%27Espagne,_Op.232_%28Alb%C3%A9niz,_Isaac%29)将这套未印年份的再版谱记为约 1901 年。选段位置按[原谱 PDF](https://urresearch.rochester.edu/fileDownloadForInstitutionalItem.action?itemId=13007&itemFileId=30118)标注。
 
-- Scott Joplin，John Stark & Son，1902 年初版，印版号 10-4，印刷页码 2–3。[美国国会图书馆目录](https://www.loc.gov/item/2023864238/) · [IMSLP，编号 02607](https://imslp.org/wiki/The_Entertainer_%28Joplin%2C_Scott%29) · [乐谱扫描件](https://s9.imslp.org/files/imglnks/usimg/8/80/IMSLP02607-Joplin_-_The_Entertainer.pdf)
-- Edvard Grieg，《Peer Gynt Suite No. 1, Op. 46》第四曲，作曲家本人钢琴改编，Leipzig，Edition Peters，约 1910 年版，印版号 9563，印刷页码 16–17。[IMSLP，编号 66080](https://imslp.org/wiki/Peer_Gynt_Suite_No.1%2C_Op.46_%28Grieg%2C_Edvard%29) · [乐谱扫描件](https://s9.imslp.org/files/imglnks/usimg/c/ca/IMSLP66080-PMLP02533-Grieg_Peer_Gynt_Suite_I_Op_46_Peters_9563.pdf#page=16)
+| 文件 | 原谱选段 | 四分音符速度 | 循环长度 |
+|---|---|---:|---:|
+| `audio/menu.wav` | 第 4 页开头 8 小节，合并八度，简化装饰音和延长和弦 | 76 BPM | 18.95 秒 |
+| `audio/run.wav` | 第 2 页，第 1–24 小节，低八度加厚左手，右手闷音 | 112 BPM | 38.57 秒 |
+| `audio/boss.wav` | 第 2–3 页，第 17–36 小节，压低重音和弦的音区 | 146 BPM | 24.66 秒 |
+
+三段统一从 G 小调移至 E 小调。渲染器模拟拨弦位置、钢弦的泛音衰减、拨片摩擦、放大器饱和和立体声弹簧混响。短延时和混响采用循环卷积，末尾的余响自然延续到下一轮。原始素材仅来自历史乐谱，未使用电影或游戏录音、现代吉他谱、现成 MIDI 或采样音源。
 
 ## 音效与授权
 
-界面点击、气泡、拾取、擦过、撞击、纸张解体、过关、选牌和破纪录音效都由脚本用短促的频率滑动、噪声和衰减包络生成。项目将对音效、乐谱简化改编与渲染录音可以主张的权利按 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 放弃至法律允许的程度。两部原曲与所用历史印本属于公版。渲染和播放代码沿用项目的代码许可。
+游戏保留九种通用短音效，另有五种技能音效。技能音效用滤波噪声、短促的压力脉冲和随机的纸屑摩擦声合成。每次拾取只触发一次对应的音效，不叠加通用拾取声。音量控制在 −15 至 −12 dB，重复触发有独立冷却时间。
+
+| 道具与编号 | 素材 | 长度 | 听感 |
+|---|---|---:|---|
+| 爆墨 0 | `splash.wav` | 240 ms | 一记低沉的湿响，跟着几滴碎墨 |
+| 滚刷 4 | `roller.wav` | 440 ms | 滚筒压纸，刷过纸纹再提起 |
+| 炮台 24 | `foil.wav` | 320 ms | 一把金箔纸屑散开的轻响 |
+| 折光 1、棱镜 26 | `ray.wav` | 310 ms | 短促气流从亮到暗 |
+| 传送门 27 | `warp.wav` | 340 ms | 纸张向内收拢又弹开 |
+
+`game/audio.gd` 的 `power(id)` 接收道具编号，未在表中列出的道具使用通用拾取声。技能音效和其他音效共用设置里的音效开关。
+
+项目将对上述改编、渲染录音和音效可以主张的权利按 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 放弃至法律允许的程度。渲染和播放代码沿用项目 MIT 许可。
 
 ## 构建与验证
 
-仓库直接提供 24 kHz、单声道、16 位 PCM WAV，全部音频合计约 4.5 MiB。正常运行游戏只需 Godot。重新制作时在仓库根目录执行以下命令，建议 Python 3.11+ 和 NumPy。
+仓库包含 32 kHz 立体声音乐和 24 kHz 单声道音效，均为 16 位 PCM WAV。正常运行游戏只需 Godot。重新渲染时建议使用 Python 3.11 以上版本和 NumPy。
 
 ```sh
 python3 -m venv /tmp/julius-audio
 /tmp/julius-audio/bin/python -m pip install numpy
-/tmp/julius-audio/bin/python scripts/render_audio.py
+/tmp/julius-audio/bin/python scripts/render_audio.py --music-only
 godot --headless --path . --import
 godot --headless --path . --script tests/test_audio.gd
 ```
 
-渲染器固定随机种子。音频切换和音量设置由 `game/audio.gd` 处理，三个循环随场景切换交叉淡入淡出。短时间内大量重复的气泡、拾取和擦弹事件会合并，音效变调使用独立的随机数生成器，避免影响关卡和卡牌随机性。
+将 `--music-only` 换成 `--powers-only` 可以单独渲染五个技能音效。省略参数会渲染所有音乐和音效。脚本固定随机种子，检查每个循环的首尾采样差与整体电平。测试核对导入后的声道、采样率、按原谱拍数推算的时长、循环边界、开关和交叉淡化。`game/audio.gd` 用 0.3 秒完成场景切换，限制同时播放的重复音效，音效变调使用独立随机数生成器。

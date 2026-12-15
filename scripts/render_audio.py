@@ -70,171 +70,222 @@ def effects():
     save("record", 1.4 * plop(t, .001, 150, 2.2, .026) + confetti(t, .44, 97))
 
 
-class PaperChip:
-    """Two-hand piano reduction rendered with soft chip leads and plucked bass."""
+def powers():
+    """Five short physical gestures, synthesized from filtered noise and pressure."""
+    rng = np.random.default_rng(8401)
 
-    def __init__(self, bpm, beats, color):
-        self.timebase = RATE * 60 / bpm
-        self.color = color
-        self.audio = np.zeros(round(beats * self.timebase))
+    def band(t, low, high):
+        f = np.fft.rfftfreq(t.size, 1 / RATE)
+        noise = np.fft.rfft(rng.normal(size=t.size))
+        noise *= f**2 / (f**2 + low**2) / (1 + (f / high)**4)
+        x = np.fft.irfft(noise, t.size)
+        return x / x.std()
 
-    def note(self, beat, midi, length, instrument, volume=1.0):
-        hz = 440 * 2 ** ((midi - 69) / 12)
-        start = round(beat * self.timebase)
-        n = min(round(length * self.timebase), len(self.audio) - start)
-        t = np.arange(n) / RATE
-        phase = TAU * hz * t
-        # A finite harmonic spectrum keeps the pulse waves clear on phone speakers.
-        if instrument == "bass":
-            tone = np.sin(phase) + .46 * np.sin(phase * 2) + .2 * np.sin(phase * 3)
-            tone += .16 * np.sin(phase * 5) * np.exp(-t * 31)
-            tone *= .88 * np.exp(-t * 8.4)
-        elif instrument == "chop":
-            tone = np.sin(phase) + .14 * np.sin(phase * 2) + .21 * np.sin(phase * 3)
-            tone *= .37 * np.exp(-t * 14)
-        else:
-            # Approximate a rounded pulse with a second, slightly detuned reed.
-            tone = np.sin(phase)
-            duty = (.35, .28, .42)[self.color]
-            bright = (.25, .53, .77)[self.color]
-            for h in range(2, 10):
-                if h * hz > RATE * .43:
-                    break
-                amplitude = np.sin(h * np.pi * duty) / h / np.sin(np.pi * duty)
-                tone += bright * amplitude * np.sin(phase * h)
-            tone += .25 * np.sin(phase * 1.004)
-            tone *= .77 * (.76 * np.exp(-t * 6.4) + .24)
-        # Every note has a short attack and release, including at the loop seam.
-        envelope = np.clip(t / .003, 0, 1) * np.clip((t[-1] - t) / .023, 0, 1)
-        self.audio[start:start+n] += volume * tone * envelope
+    def swell(t, start, attack, decay):
+        u = np.maximum(t - start, 0)
+        return (1 - np.exp(-u / attack)) * np.exp(-u / decay)
 
-    def export(self, name):
-        # Wrap short early reflections so the first frame sounds like any other.
-        source = self.audio
-        wet = source.copy()
-        for delay, gain in [(31, .06), (47, .045), (68, .028), (101, .019)]:
-            wet += gain * np.roll(source, round(RATE * delay / 1000))
-        save(name, np.tanh(.91 * wet), .61)
+    def scatter(t, start, stop, count, width):
+        # Individual fibres catch at random times, then fall silent.
+        envelope = np.zeros_like(t)
+        for at in rng.uniform(start, stop, count):
+            dt = rng.uniform(.35, 1.5) * width
+            envelope += rng.uniform(.3, 1) * swell(t, at, .00038, dt)
+        return envelope * band(t, 980, 4800)
 
+    def press(t, at, width):
+        # A single displacement of the paper with no pitched oscillation.
+        u = (t - at) / width
+        return (1 - u**2) * np.exp(-.5 * u**2)
 
-def grieg():
-    """Grieg, Op. 46 No. 4, Peters 9563, pp. 16–17, mm. 2–25."""
-    # One slot per eighth. Zero sustains the preceding note.
-    opening = [
-        [35, 37, 38, 40, 42, 38, 42, 0],
-        [41, 37, 41, 0, 40, 36, 40, 0],
-        [35, 37, 38, 40, 42, 38, 42, 47],
-        [42, 38, 35, 38, 42, 0, 0, 0],
-    ]
-    middle = [
-        [42, 44, 46, 47, 49, 46, 49, 0],
-        [50, 46, 50, 0, 49, 46, 49, 0],
-        [42, 44, 46, 47, 49, 46, 49, 0],
-        [50, 46, 50, 0, 49, 0, 0, 0],
-    ]
-    answer = [[p + 12 if p else 0 for p in bar] for bar in opening]
-    reply = [[p + 12 if p else 0 for p in bar] for bar in middle]
-    ending = [54, 50, 54, 59, 47, 0, 0, 0]
-    bars = opening + answer + middle + reply + opening + answer[:3] + [ending]
-    bass_a = [[35, 42, 35, 42]] * 3 + [[38, 45, 38, 45]]
-    bass_b = [[42, 49, 42, 49], [38, 46, 42, 49]] * 2
-    bass = bass_a * 2 + bass_b * 2 + bass_a + bass_a[:2] + [
-        [35, 47, 45, 43], [42, 40, 38, 35]
-    ]
-    chip = PaperChip(154, 4 * len(bars), 2)
-    for b, (melody, low) in enumerate(zip(bars, bass, strict=True)):
-        for i, value in enumerate(melody):
-            if value:
-                count = 1
-                while i + count < 8 and melody[i + count] == 0:
-                    count += 1
-                chip.note(b * 4 + i / 2, value + 24, count * .39, "lead",
-                          1.04 if i % 4 == 0 else .92)
-        for i, value in enumerate(low):
-            chip.note(b * 4 + i, value, .58, "bass", .93 if i % 2 == 0 else .71)
-    chip.export("boss")
+    def finish(name, t, x):
+        # Soft limit needle peaks and taper the ends before PCM conversion.
+        x = np.tanh(x / (5 * x.std()))
+        window = np.clip(np.minimum(t / .002, (t[-1] - t) / .017), 0, 1)
+        x -= np.average(x, weights=window)
+        save(name, x * window, peak=.64)
+
+    # A wet pressure release with irregular little spatters.
+    t = np.arange(round(.24 * RATE)) / RATE
+    x = 1.6 * press(t, .009, .0017)
+    x += .74 * band(t, 95, 520) * swell(t, .004, .003, .042)
+    x += .33 * scatter(t, .012, .115, 13, .005)
+    finish("splash", t, x)
+
+    # The roller meets paper, runs over the grain, then lifts off.
+    t = np.arange(round(.44 * RATE)) / RATE
+    grain = np.clip(1 + .45 * band(t, 17, 54), .2, 1.8)
+    x = .5 * press(t, .011, .0008)
+    x += .19 * band(t, 185, 1200) * grain * swell(t, .002, .026, .26)
+    x += .095 * band(t, 880, 3100) * swell(t, .12, .08, .14)
+    x += .15 * press(t, .36, .001)
+    finish("roller", t, x)
+
+    # One fan of foil pieces opens rapidly, then settles.
+    t = np.arange(round(.32 * RATE)) / RATE
+    x = .95 * press(t, .007, .0011) + .22 * scatter(t, .005, .069, 26, .0028)
+    x += .42 * scatter(t, .06, .245, 30, .002) * np.exp(-t / .16)
+    finish("foil", t, x)
+
+    # A short, bright air jet softens to a breath.
+    t = np.arange(round(.31 * RATE)) / RATE
+    x = .55 * band(t, 2100, 5200) * swell(t, 0, .003, .028)
+    x += .45 * band(t, 920, 2150) * swell(t, .008, .01, .047)
+    x += .35 * band(t, 285, 1000) * swell(t, .038, .02, .065)
+    finish("ray", t, x)
+
+    # Crinkles converge inward, fold, then quickly unfold.
+    t = np.arange(round(.34 * RATE)) / RATE
+    x = .24 * scatter(t, .006, .125, 25, .003) * np.clip(t / .12, 0, 1)
+    x += .24 * band(t, 320, 1420) * np.exp(-np.abs(t - .125) / .047)
+    x += .95 * press(t, .128, .0013) + .17 * scatter(t, .13, .195, 11, .005)
+    finish("warp", t, x)
 
 
-def joplin(menu):
-    """Joplin, The Entertainer, John Stark & Son 10-4, pp. 2–3.
+# Isaac Albéniz, Chants d’Espagne op. 232, no. 1, Prélude.
+# Piano score, Casa Dotesio plate 22. See docs/audio.md for the precise scan.
+# Pitches before transposition (C4 = 60). Each tuple contains the six melody
+# attacks interleaved with the right hand's repeated D, in a 3/4 measure.
+A = (55, 62, 63, 60, 62, 58)
+B = (60, 57, 58, 60, 57, 58)
+C = (60, 57, 58, 55, 53, 51)
+D = (50, 62, 63, 60, 62, 57)
+E = (50, 57, 60, 62, 63, 65)
+F = (62, 63, 60, 62, 58, 57)
+G = (50, 60, 62, 63, 65, 62)
+H = (63, 60, 62, 58, 60, 57)
+OPENING = (A, A, A, B, A, A, A, C)
+BARS = OPENING + (D, D, E, F, D, D, G, H) + OPENING + (
+    D, D, E, F, D, D, E, F, A, A, A, B)
+# Reduce the sforzando octaves in the piano's treble to guitar range.
+SF = {bar: (62, 66, 69, 74) for bar in (25, 26, 27, 29, 30, 31)}
+SF.update({bar: (67, 70, 74, 79) for bar in (33, 34, 35)})
 
-    One slot per sixteenth for the treble, one per eighth for bass.
-    Preserve ties across measure boundaries. Rests in the bass use None.
-    """
-    ec = [64, 72, 0, 64, 72, 0, 64, 72]
-    up = [0, 0, 0, 0, 72, 72, 74, 75]
-    peak = [76, 72, 74, 76, 0, 71, 74, 0]
-    turn = [72, 0, 0, 0, 0, 0, 62, 63]
-    walk = [76, 72, 74, 76, 0, 72, 74, 72]
-    transition = [72, 0, 0, 0, 0, 76, 77, 78]
-    upper = [
-        ec, up, peak, turn,
-        ec, [0, 0, 0, 0, 72, 0, 69, 67],
-        [66, 69, 72, 76, 0, 74, 72, 69], [71, 0, 0, 0, 0, 0, 62, 63],
-        ec, up, peak, [72, 0, 0, 0, 0, 0, 72, 74],
-        walk, walk, peak, turn if menu else transition,
-    ]
-    first = [48, (52, 55, 60), 43, (55, 58, 60)]
-    second = [41, (57, 60), 40, (55, 60)]
-    third = [43, (52, 55, 60), 43, (53, 55, 59)]
-    lower = [
-        first, second, third, [48, (52, 55, 60), (52, 55, 60), (55, 59)],
-        first, [41, (57, 60), 40, 39],
-        [38, (50, 54, 57, 60), 50, (54, 57, 60)], [(55, 59), 43, 45, 47],
-        first, second, third, [48, (52, 55, 60), (55, 60, 64), None],
-        [48, (55, 60, 64), 46, (55, 60, 64)],
-        [45, (57, 60, 65), 44, (57, 60, 65)],
-        [43, (55, 60, 64), 43, (55, 59)],
-        [(48, 55, 60), 43, 45, 47] if menu else [(48, 55, 60), 43, 36, None],
-    ]
-    if not menu:
-        call = [79, 0, 81, 79, 0, 76, 77, 78]
-        answer = [79, 0, 81, 79, 0, 76, 72, 67]
-        run = [69, 71, 72, 74, 76, 74, 72, 74]
-        upper.extend([
-            call, answer, run, [67, 76, 77, 79, 81, 79, 76, 77],
-            call, [79, 0, 81, 79, 0, 79, 81, 82],
-            [83, 0, 83, 83, 0, 81, 77, 74], [79, 0, 0, 0, 0, 76, 77, 78],
-            call, answer, run, [72, 0, 0, 0, 0, 67, 66, 67],
-            [72, 0, 69, 72, 0, 69, 72, 69], [67, 72, 76, 79, 0, 76, 72, 67],
-            [69, 0, 72, 0, 76, 74, 0, 72], [0, 0, 0, 0, 0, 0, 62, 63],
-        ])
-        major = (55, 60, 64)
-        stride = [48, major, 43, major]
-        stride_f = [41, (57, 60, 65), 53, (56, 60, 65)]
-        lower.extend([
-            stride, stride, stride_f, [52, major, 43, major],
-            stride, [48, major, 52, 51],
-            [50, (55, 59, 62), 50, (57, 60, 62)], [(55, 59, 62), 41, 40, 38],
-            stride, stride, stride_f, [52, major, 48, (58, 60, 64)],
-            [(53, 57, 60, 65), (53, 57, 60, 65), (54, 57, 60, 62), (54, 57, 60, 62)],
-            [major, major, major, major],
-            [(50, 60), (50, 57), (55, 59), (55, 59)], [(48, 60), 43, 36, None],
-        ])
-    chip = PaperChip(87 if menu else 107, len(upper) * 2, 0 if menu else 1)
-    melody = [n for bar in upper for n in bar]
-    assert len(melody) == len(lower) * 8
-    for i, value in enumerate(melody):
-        if not value:
-            continue
-        count = 1
-        while i + count < len(melody) and melody[i + count] == 0:
-            count += 1
-        chip.note(i / 4, value, count * .228, "lead", 1.0 if count > 1 else .93)
-    for b, bar in enumerate(lower):
-        for i, value in enumerate(bar):
-            beat = 2 * b + i / 2
-            if isinstance(value, int):
-                chip.note(beat, value, .39, "bass", .83)
-            elif value:
-                for pitch in value:
-                    chip.note(beat, pitch, .26, "chop", .76)
-    chip.export("menu" if menu else "run")
+SR = 32000
+
+
+class Steel:
+    """Plucked strings, tube saturation and a stereo spring return."""
+
+    def __init__(self, bpm, bars, seed):
+        self.beat = 60 / bpm
+        self.rng = np.random.default_rng(seed)
+        self.dry = np.zeros(round(3 * bars * self.beat * SR))
+        self.bass = np.zeros_like(self.dry)
+
+    def pick(self, beat, note, duration, level, mute=False, low=False):
+        # G minor -> E minor. Pick near the bridge; model both the picking
+        # position and the magnetic pickup as nodes in the partial spectrum.
+        hz = 440 * 2 ** ((note - 3 - 69) / 12)
+        sustain = duration * self.beat
+        t = np.arange(round(SR * (sustain + .034))) / SR
+        point = self.rng.uniform(.107, .153) if not low else .23
+        # Initial string tension settles rapidly. Slow vibrato on held notes.
+        phase = TAU * hz * (t + .00048 * (1 - np.exp(-t * 38))
+                           + .000095 * np.sin(TAU * 4.7 * t) * np.minimum(t * 4, 1))
+        x = np.zeros_like(t)
+        for k in range(1, min(44, int(9000 / hz)) + 1):
+            amp = np.sin(np.pi * point * k) * np.cos(.19 * k) / k**1.18
+            decay = (0.78 if sustain > .9 else 2.5) + k * (.88 if low else .52)
+            decay += 26 if mute else 0
+            x += amp * np.exp(-t * decay) * np.sin(phase * k * (1 + .000007*k*k))
+        # Pick scrape shares the string's onset.
+        x += self.rng.normal(0, .105 if mute else .055, t.size) * np.exp(-t * 170)
+        x *= np.minimum(1, t / .0015) * np.clip(1 - (t - sustain) / .034, 0, 1)
+        start = round(beat * SR * self.beat)
+        target = self.bass if low else self.dry
+        stop = min(x.size, target.size - start)
+        target[start:start + stop] += level * x[:stop]
+        target[:x.size - stop] += level * x[stop:]
+
+    def chord(self, start, notes, duration, level):
+        for i, note in enumerate(notes):
+            self.pick(start + .012 * i, note, duration, level)
+
+    def save_loop(self, name, drive, room, tremolo, rms):
+        n = self.dry.size
+        t = np.arange(n) / SR
+        f = np.fft.rfftfreq(n, 1 / SR)
+        # Periodic tremolo and circular convolution keep the wet tail intact
+        # across the loop boundary, even for the long menu fermata.
+        flutter = np.cos(TAU * round(4.1 * n / SR) * t * SR / n)
+        amp = np.tanh(drive * self.dry * (1 + tremolo * flutter))
+        cabinet = 1 + 1.04 * np.exp(-((f - 1950) / 880)**2)
+        cabinet *= 1 / (1 + (f / 4050)**6) * f**2 / (f**2 + 95**2)
+        guitar = np.fft.rfft(amp) * cabinet
+        bass = np.fft.rfft(.85 * np.tanh(self.bass * 2.4)) / (1 + (f/1050)**4)
+        channels = []
+        for delay in (.083, .119):
+            # Dispersive spring reflections: higher partials lag the lows.
+            impulse = self.rng.normal(size=SR * 2)
+            impulse *= np.exp(-t[:impulse.size] * 3.7)
+            spring = np.fft.rfft(impulse / np.linalg.norm(impulse), n)
+            spring *= np.exp(-1j * TAU * f * (.018 + .000012 * f))
+            wet = (spring + .7 * np.exp(-1j * TAU * f * delay))
+            wet *= f / (f + 380) / (1 + (f / 3200)**3)
+            channels.append(np.fft.irfft(bass + guitar * (1 + room * wet), n))
+        mix = np.column_stack(channels)
+        mix -= mix.mean(axis=0)
+        mix = .86 * np.tanh(mix * rms / (.86 * mix.std()))
+        data = np.rint(mix * 32767).astype("<i2")
+        seam = np.abs(mix[0] - mix[-1]).max()
+        assert seam < .055 and mix.std() > .11
+        with wave.open(str(OUT / (name + ".wav")), "wb") as out:
+            out.setparams((2, 2, SR, 0, "NONE", ""))
+            out.writeframes(data.tobytes())
+        print(f"{name:10} {n/SR:.2f}s peak {np.abs(mix).max():.3f}"
+              f" rms {mix.std():.3f} seam {seam:.5f}")
+
+
+def menu():
+    # First two solo calls and chord responses on page 4. Collapse the
+    # octave doubling and leave out the mordent and the last chord fill.
+    s = Steel(76, 8, 775)
+    for start, root, chord in [(0, 38, (57, 62, 66)), (12, 34, (53, 58, 62))]:
+        for beat, pitch, length in [(0, 62, 2), (2, 60, .5), (2.5, 62, .5),
+                                    (3, 65, 2), (5, 62, .5), (5.5, 60, .5), (6, 62, 2)]:
+            s.pick(start + beat, pitch, length, 1 if length == 2 else .72)
+        s.pick(start + 8, root, 4, .66, low=True)
+        s.chord(start + 8, chord, 4, .47)
+    s.save_loop("menu", 2.1, .78, .26, .155)
+
+
+def chase(boss=False):
+    first, end = (17, 36) if boss else (1, 24)
+    s = Steel(146 if boss else 112, end - first + 1, 731 if boss else 535)
+    for bar in range(first, end + 1):
+        for j, pitch in enumerate(BARS[bar - 1]):
+            beat = 3 * (bar - first) + j / 2
+            accent = j == 0 and bar in SF
+            if accent:
+                s.chord(beat, SF[bar], .31, .6)
+            # Shape repeated figures toward the printed crescendos.
+            swell = .88 + .04 * ((bar - 1) % 4) + .04 * j / 5
+            s.pick(beat, pitch, .37, swell * (1.05 if j == 0 else .8))
+            # Octave reinforcement of the left-hand line.
+            s.pick(beat, pitch - 12, .4, swell * (.85 if j == 0 else .43), low=True)
+            s.pick(beat + .25, 62, .19, .52, mute=True)
+            if bar >= 17:
+                s.pick(beat + .25, 74, .22, .31, mute=True)
+    if boss:
+        s.save_loop("boss", 3.6, .47, .055, .205)
+    else:
+        s.save_loop("run", 2.35, .51, .085, .19)
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--music-only", action="store_true")
+    group.add_argument("--powers-only", action="store_true")
+    args = parser.parse_args()
     OUT.mkdir(exist_ok=True)
-    effects()
-    grieg()
-    joplin(menu=True)
-    joplin(menu=False)
+    if not args.music_only:
+        powers()
+        if not args.powers_only:
+            effects()
+    if not args.powers_only:
+        menu()
+        chase()
+        chase(boss=True)

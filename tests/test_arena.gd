@@ -37,7 +37,7 @@ func _empty() -> Arena:
 
 
 func _test_pickups() -> void:
-	_check(Arena.ITEMS.size() == 30, "item catalog")
+	_check(Arena.ITEMS.size() == 36, "item catalog")
 	for id in Arena.ITEMS.size():
 		var arena := _empty()
 		var found := []
@@ -46,10 +46,13 @@ func _test_pickups() -> void:
 		arena._spawn_item(id, arena.player)
 		arena.step(TICK)
 		_check(found == [id] and arena.items.is_empty(), "missing or double pickup %d" % id)
-		_check(arena.coins == 1, "pickup reward %d" % id)
+		_check(arena.coins == (12 if id == 32 else 1), "pickup reward %d" % id)
 		match id:
 			0, 1, 2, 5:
 				_check(arena.kills == 1, "instant clearing item %d" % id)
+			30: _check(arena.paper.charge > 0, "forward crest")
+			31, 34: _check(not arena.paper.waves.is_empty(), "travelling waves")
+			32: _check(arena.paper.bonus_t > 0, "coin shower")
 			4, 7:
 				_check(arena.pools.size() == 1, "zone item %d" % id)
 			12:

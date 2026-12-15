@@ -6,7 +6,8 @@ const CLEAN := 2
 const COLLECT := 4
 const LAST := 255
 const ROOM_MASK := FINISH | CLEAN | COLLECT
-const COMPLETE_CATALOG := (1 << 30) - 1
+const MEDAL_MASK := (1 << 30) - 1
+const COMPLETE_CATALOG := (1 << 36) - 1
 
 # Stable indices for the bits stored in flight.json. Append new entries only.
 const CATALOG := [
@@ -39,7 +40,7 @@ const CATALOG := [
 	["身无长物", "不拾道具通过首领关"],
 
 	["六角拼图", "拾取 12 种不同道具"],
-	["全都试过", "在正式飞行中拾遍 30 种道具"],
+	["全都试过", "在正式飞行中拾遍 36 种道具"],
 	["纸飞机队", "用全部 8 架飞机完成无尽飞行"],
 	["三星入手", "在同一关集齐三颗星"],
 	["群星闪耀", "集齐一整章的 45 颗星"],
@@ -111,7 +112,7 @@ static func _historical(data: Dictionary) -> int:
 		data.cleared >= 15, data.cleared >= 100, data.cleared >= 240,
 		data.cleared == LAST,
 	], 0)
-	flags |= _mask_for_checks([items >= 12, items == 30, pilots == 8], 24)
+	flags |= _mask_for_checks([items >= 12, items == 36, pilots == 8], 24)
 	if data.room_stars.size() > 0:
 		var star_sets := 0
 		var chapter_sets := 0
@@ -137,7 +138,7 @@ static func normalise(data: Dictionary) -> void:
 			if is_finite(value) and value == int(value) and value >= 1 and value <= ROOM_MASK:
 				validated[key] = int(value) | FINISH
 	data.room_stars = validated
-	data.medals = (maxi(0, int(data.medals)) & COMPLETE_CATALOG) | _historical(data)
+	data.medals = (maxi(0, int(data.medals)) & MEDAL_MASK) | _historical(data)
 
 
 ## Called after the profile updates its times, chain, collected items and highest room.

@@ -9,7 +9,7 @@ const AUDIT := [9871, 3247, 2786, 1438, 6319, 6640, 9124, 7439]
 const PROFILE := "res://game/balance.gd"
 const PROFILE_PREFIX := "const ROOMS := "
 const REPORT := "res://builds/balance.json"
-const SAMPLE := [0, 1, 4, 5, 10, 14, 15, 31, 60, 96, 97, 115, 145, 164, 190, 200, 204, 206,
+const SAMPLE := [0, 1, 4, 5, 10, 14, 15, 31, 44, 60, 96, 97, 115, 145, 149, 156, 164, 190, 200, 204, 206, 210,
 	214, 231, 240, 251, 254, 255]
 
 var pilot := Pilot.new()

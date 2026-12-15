@@ -454,7 +454,7 @@ func _draw() -> void:
 		lean=0
 		lift=0
 		stretch=Vector2.ONE
-	var edge=radius*2.24
+	var edge=radius*2.71
 	draw_set_transform(Vector2(0,lift),lean,stretch)
 	draw_texture_rect(_texture,Rect2(Vector2.ONE*(-edge*.5),Vector2.ONE*edge),false,Color(1,1,1,1.0-_blink*2.25))
 	draw_set_transform(Vector2.ZERO)

@@ -1,5 +1,5 @@
 extends Node
-## Loop public-domain piano excerpts and mix short, nonmusical effects offline.
+## Loop stereo guitar renditions of a public-domain score and mix short effects.
 
 const TRACKS := {
 	"menu": preload("res://audio/menu.wav"),
@@ -16,15 +16,26 @@ const EFFECTS := {
 	"clear": preload("res://audio/clear.wav"),
 	"choose": preload("res://audio/choose.wav"),
 	"record": preload("res://audio/record.wav"),
+	"splash": preload("res://audio/splash.wav"),
+	"roller": preload("res://audio/roller.wav"),
+	"foil": preload("res://audio/foil.wav"),
+	"ray": preload("res://audio/ray.wav"),
+	"warp": preload("res://audio/warp.wav"),
+}
+# Arena.ITEMS ids. Each pickup owns one cue, even when it clears many dots.
+const POWER_SOUNDS := {
+	0: "splash", 1: "ray", 4: "roller", 24: "foil", 26: "ray", 27: "warp",
 }
 const LEVELS_DB := {
 	"tap": -12.0, "pop": -14.0, "pickup": -7.0, "graze": -12.0,
 	"hit": -6.0, "die": -4.5, "clear": -6.0, "choose": -7.0, "record": -5.5,
+	"splash": -12.0, "roller": -15.0, "foil": -13.0, "ray": -14.0, "warp": -13.0,
 }
 # Coalesce large groups of simultaneous events. Keep important cues audible.
 const COOLDOWN_MS := {
 	"pop": 61, "graze": 128, "hit": 100, "pickup": 87,
 	"die": 350, "clear": 300, "record": 350, "tap": 32, "choose": 60,
+	"splash": 135, "roller": 240, "foil": 165, "ray": 160, "warp": 180,
 }
 const MUSIC_GAIN := 0.225
 const CROSSFADE := 0.3
@@ -104,6 +115,10 @@ func _process(dt: float) -> void:
 		elif not is_equal_approx(gain, target):
 			moving = true
 	set_process(moving)
+
+
+func power(id: int) -> void:
+	sfx(POWER_SOUNDS.get(id, "pickup"))
 
 
 func sfx(event: String) -> void:

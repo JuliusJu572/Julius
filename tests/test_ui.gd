@@ -45,7 +45,7 @@ func run():
 	input(Vector2(85,410),2)
 	menu.arena.step(1.0/60)
 	check(menu.scene=="play" and menu.arena.player==Vector2(250,248),"drag relative and ignore other fingers")
-	check(menu.arena.buffs.has(24),"lighthouse activates while moving")
+	check(menu.arena.buffs.has(24),"station activates while moving")
 	menu.act("pause")
 	menu.act("settings")
 	menu.act("plus")
@@ -55,6 +55,7 @@ func run():
 	check(menu.scene=="ready","safe pause")
 	menu.change("play")
 	menu.arena.safe=0
+	menu.arena.player=Vector2(64,420)
 	menu.arena._hurt()
 	check(menu.scene=="end" and menu.data.best>0,"death and best time")
 	menu.act("again")
@@ -70,7 +71,20 @@ func run():
 	check(menu.arena.level==2,"next room")
 	menu.home()
 	var before=menu.data.duplicate(true)
-	menu.act("laugh")
+	var initial=menu.home_face
+	menu._next_face()
+	check(initial!=menu.home_face,"home rotation")
+	var last=menu.home_face
+	menu.data.motion=false
+	menu._process(9)
+	check(menu.home_face==last,"reduced motion does not cycle the face")
+	menu.data.motion=true
+	menu._process(7)
+	check(menu.home_face!=last,"timed face change")
+	menu.act("face"+str(menu.home_face))
+	check(menu.arena.level==menu.home_face*5 and menu.practice,"displayed boss shortcut")
+	menu.home()
+	menu.act("face3")
 	check(menu.arena.level==15 and menu.practice,"smiling face shortcut")
 	menu.arena.safe=60
 	for i in 200:menu.arena.step(.01667)
@@ -81,7 +95,15 @@ func run():
 	menu.arena.step(.01667)
 	check(menu.scene=="end" and menu.data==before,"preview cannot unlock future levels")
 	menu.home()
-	for id in 30:
+	menu.act("items")
+	for i in 5:menu.act("more")
+	check(menu.detail==5,"sixth item page")
+	menu.act("try35")
+	menu.act("next_item")
+	check(menu.practice and menu.arena.practice_item==0,"cycle trial without leaving the practice room")
+	menu.act("book_return")
+	check(not menu.practice and menu.panel==1 and menu.detail==0,"return to item page")
+	for id in 36:
 		menu.act("try"+str(id))
 		var a=menu.arena
 		check(menu.practice and a.practice_item==id,"item trial %d"%id)
@@ -91,5 +113,5 @@ func run():
 	check(menu.data==before,"trial does not earn coins")
 	menu.queue_free()
 	await process_frame
-	print("UI: play, controls, retry, unlock, practice and 30 items. %d errors."%failures)
+	print("UI: play, controls, retry, unlock, practice and 36 items. %d errors."%failures)
 	quit(1 if failures else 0)

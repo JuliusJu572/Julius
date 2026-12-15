@@ -1,9 +1,16 @@
 extends RefCounted
 ## Six timed spatial pickups. The arena owns collision, motion and time.
 ## Use world-space segments for both rendering and clearing.
-const DURATION = [4.6,5.2,3.4,5.0,2.2,5.5]
+const DURATION = [5.0,5.2,3.4,5.0,2.2,5.5]
 const GOLD = Color("ffbc04")
+const PROTECTED=62.0
+var post=Vector2.ZERO
 var bearing=0.0
+var cadence=0.0
+var rounds=[]
+var portal_flash=0.0
+var post_duration=5.0
+var boss_cd=0.0
 var spin_time=0.0
 var anchor=Vector2.ZERO
 var portals=[]
@@ -16,7 +23,12 @@ var armed=false
 
 func activate(id:int,p:Vector2,heading:float):
 	match id:
-		24:bearing=heading
+		24:
+			post=p
+			bearing=heading
+			cadence=0
+			boss_cd=0
+			rounds.clear()
 		27:
 			cd=.18
 			armed=false
@@ -36,30 +48,32 @@ func step(a,dt:float):
 	cd-=dt
 	segments.clear()
 	spin_time+=dt
+	portal_flash=maxf(0.0,portal_flash-dt)
+	# A fixed automatic sweep. Every visible gold block has its own position
+	# and trajectory. Once fired, turning the station cannot bend a row.
 	if a.buffs.has(24):
-		bearing+=dt*1.95
-		var v=Vector2.from_angle(bearing)
-		add_segment(a.player,v,15,GOLD)
+		bearing+=dt*TAU/2.50
+		cadence-=dt
+		boss_cd-=dt
+		if cadence<=0:
+			cadence+=.032
+			var v=Vector2.from_angle(bearing)
+			rounds.append([post+v*62,v])
+	for i in range(rounds.size()-1,-1,-1):
+		var shot=rounds[i]
+		shot[0]+=shot[1]*dt*490
+		if not Rect2(-14,-14,428,648).has_point(shot[0]):
+			rounds.remove_at(i)
+			continue
+		if a.boss and boss_cd<=0 and shot[0].distance_to(a.boss.position)<a.boss.radius+11:
+			a.boss.hit(1.5)
+			boss_cd=.23
+	# Keep vertices in the physical playfield, including on short phones.
 	if a.buffs.has(26):
 		for k in 3:
 			var v=Vector2.from_angle(a.angle+(k-1)*.39)
 			add_segment(a.player,v,5,[a.RED,a.SKY,a.MINT][k])
-	if a.buffs.has(27):
-		# Leaving both rings rearms them. Standing on the destination never
-		# triggers an immediate return trip.
-		if a.player.distance_to(portals[0])>35 and a.player.distance_to(portals[1])>35:
-			armed=true
-		if armed and cd<=0:
-			for i in 2:
-				if a.player.distance_to(portals[i])<21:
-					a.player=portals[1-i]
-					a.target=a.player
-					a.safe=maxf(a.safe,.35)
-					a.burst(a.player,54,a.VIOLET)
-					a.sound.emit("pickup")
-					cd=.8
-					armed=false
-					break
+	if a.buffs.has(27):warp(a)
 	if a.buffs.has(28):
 		outline=a.buffs[28]*100
 	if a.buffs.has(29):
@@ -68,12 +82,42 @@ func step(a,dt:float):
 		if star.y<14 or star.y>606: star_velocity.y*=-1
 		star=star.clamp(Vector2(14,14),Vector2(386,606))
 
+
+
+func warp(a)->bool:
+	if portals.size()!=2 or not a.buffs.has(27):return false
+	if a.player.distance_to(portals[0])>36 and a.player.distance_to(portals[1])>36:
+		armed=true
+	if not armed or cd>0:return false
+	for i in 2:
+		if a.player.distance_to(portals[i])<22:
+			a.player=portals[1-i]
+			a.target=a.player
+			a.safe=maxf(a.safe,.4)
+			a.burst(a.player,54,a.VIOLET)
+			a.sound.emit("warp")
+			a.announce("传送成功",.65)
+			portal_flash=.32
+			cd=.48
+			armed=false
+			if a.buffs.has(11):a.loop=[a.player]
+			return true
+	return false
+
+func protected(a,p:Vector2)->bool:
+	return a.buffs.has(24) and p.distance_squared_to(post)<=PROTECTED*PROTECTED
+
 func add_segment(p:Vector2,v:Vector2,r:float,c:Color):
 	var dx = ((400.0-p.x) if v.x>=0 else p.x)/maxf(.00001,absf(v.x))
 	var dy = ((620.0-p.y) if v.y>=0 else p.y)/maxf(.00001,absf(v.y))
 	segments.append([p,p+v*minf(dx,dy),r,c])
 
 func clears(a,p:Vector2,r:float)->bool:
+	if a.buffs.has(24) and p.distance_to(post)<PROTECTED+r:return true
+	for row in rounds:
+		if p.distance_squared_to(row[0])>(21+r)*(21+r):continue
+		var diff:Vector2=p-row[0]
+		if absf(diff.dot(row[1]))<r+5.8 and absf(diff.cross(row[1]))<r+18:return true
 	if a.buffs.has(25) and p.distance_to(opposite(a.player))<r+16:return true
 	if a.buffs.has(28) and absf(p.distance_to(anchor)-outline)<r+8:return true
 	if a.buffs.has(29) and star.distance_to(p)<r+16:return true
@@ -82,33 +126,71 @@ func clears(a,p:Vector2,r:float)->bool:
 	return false
 
 func draw(a):
-	if a.buffs.has(25):a.plane(opposite(a.player),15,PI-a.angle,4)
-	if a.buffs.has(27):
-		for i in 2:
-			var color=a.VIOLET if i==0 else a.SKY
-			a.ring(portals[i],21,color,2)
-			a.disk(portals[i]+Vector2.from_angle(i*PI+spin_time*5)*21,4,color)
+	if a.buffs.has(25):a.plane(opposite(a.player),21,PI-a.angle,4)
+	if a.buffs.has(27):_draw_gates(a)
+	if a.buffs.has(24):_draw_post(a)
+	for row in rounds:
+		a.draw_set_transform(row[0],row[1].angle())
+		for j in 3:
+			a.draw_rect(Rect2(-5.8,j*13-18.6,11.6,11.2),GOLD if j!=1 else Color("ff9712"))
+	a.draw_set_transform(Vector2.ZERO)
 	if a.buffs.has(28) and outline>0:a.ring(anchor,outline,a.PINK,4)
 	if a.buffs.has(29):
 		var pts=[]
 		for i in 10:pts.append(star+Vector2.from_angle(spin_time*6+TAU*i/10)*(8 if i%2 else 18))
 		a.poly(pts,GOLD)
 	for s in segments:
-		var v=s[0].direction_to(s[1])
-		if s[3]!=GOLD:
-			a.line(s[0],s[1],Color(s[3],.7),4)
-			continue
-		var offset=fmod(spin_time*155,14.0)
-		var length=s[0].distance_to(s[1])
-		while offset<length:
-			for j in [-1,0,1]:
-				var p=s[0]+v*offset+v.orthogonal()*j*10
-				a.draw_set_transform(p,bearing)
-				a.draw_rect(Rect2(-3.5,-3.5,7,7),GOLD)
-			offset+=14
-		a.draw_set_transform(Vector2.ZERO)
-		a.ring(a.player,22,GOLD,2)
-		a.draw_set_transform(a.player,bearing)
-		a.draw_rect(Rect2(18,-12,17,24),Color("ffcb28"))
-		for i in 3:a.line(Vector2(19+i*5,-12),Vector2(23+i*5,12),a.INK,3)
+		a.line(s[0],s[1],Color(s[3],.16),12)
+		a.line(s[0],s[1],s[3],4.2)
+		a.line(s[0],s[1],Color(1,1,1,.80),1.55)
+
+func _draw_post(a):
+	var left:float=a.buffs[24]
+	var remaining=clampf(left/post_duration,0,1)
+	var pulse=.5+.5*sin(spin_time*8.0)
+	a.disk(post,PROTECTED,Color(GOLD,.11+.04*pulse))
+	a.ring(post,PROTECTED,Color(GOLD,.4),1.3)
+	a.draw_arc(post,PROTECTED,-PI/2,TAU*remaining-PI/2,72,GOLD,3.5,true)
+	# Fixed feet and a rotating head distinguish the shelter from a carried item.
+	for i in 3:
+		var v=Vector2.from_angle(PI/2+i*TAU/3)
+		var side=v.orthogonal()*7.5
+		a.poly([post+v*24-side,post+v*36-side,post+v*43,post+v*36+side,post+v*24+side],a.INK)
+	a.disk(post,27,a.INK)
+	a.disk(post,23.5,Color("edf0f4"))
+	a.draw_set_transform(post,bearing,Vector2.ONE*1.54)
+	a.draw_rect(Rect2(9,-11,20,22),a.INK)
+	a.draw_rect(Rect2(10,-9.5,18,19),Color("c9ced6"))
+	a.draw_rect(Rect2(24,-11,10,22),a.INK)
+	for i in 3:
+		var y=-10+i*7
+		a.poly([Vector2(25,y),Vector2(33,y+3),Vector2(33,y+6.8),Vector2(25,y+3.8)],GOLD)
+	if cadence>.021:
+		for j in [-1,0,1]:
+			a.poly([Vector2(34,6*j-2),Vector2(42,6*j),Vector2(34,6*j+2)],GOLD)
+	a.draw_set_transform(Vector2.ZERO)
+	a.disk(post,9.8,GOLD)
+	a.ring(post,10,a.INK,1.8)
+	a.disk(post,4,a.INK)
+
+func _draw_gates(a):
+	var dir:Vector2=portals[0].direction_to(portals[1])
+	var start:Vector2=portals[0]+dir*34
+	var length=portals[0].distance_to(portals[1])-68
+	for j in 6:
+		var f=fmod(spin_time*.75+j/6.0,1)
+		a.disk(start+dir*length*f,1.8,Color(a.VIOLET.lerp(a.SKY,f),.55))
+	for i in 2:
+		var color=a.VIOLET if i==0 else a.SKY
+		var p=portals[i]
+		a.disk(p,23,Color(color,.11))
+		a.ring(p,22,color,2.6)
+		if portal_flash>0:a.ring(p,22+(1-portal_flash/.32)*23,Color(color,portal_flash*2.4),2)
+		for j in 2:
+			var ang=spin_time*3+PI*j
+			a.draw_arc(p,26,ang,ang+1.75,16,color,2,true)
+		a.draw_set_transform(p,dir.angle()+i*PI)
+		for j in [-1,1]:
+			var x=4*j+sin(spin_time*5.0)*1.5
+			a.path([Vector2(x-3,-6),Vector2(x+2.5,0),Vector2(x-3,6)],color,2.8)
 		a.draw_set_transform(Vector2.ZERO)

@@ -18,6 +18,7 @@ var profile=Profile.new()
 var data=profile.data
 var audio=Audio.new()
 var arena
+var field=Control.new()
 var scene="home"
 var seconds=0.0
 var age=0.0
@@ -37,16 +38,46 @@ var notify_text=""
 var notify_t=0.0
 var from_pause=false
 var boss_preview=[]
-var preview=false
 var practice=false
+var preview=false
+var home_rng=RandomNumberGenerator.new()
+var home_face=0
+var face_age=0.0
+var face_deck=[]
+var logo_curve=PackedVector2Array()
+
+func _next_face():
+	if face_deck.is_empty():
+		face_deck=[1,2,3,4,5,6,7,8,11,14,16,21,31,36,37,40,42,44,49,50,51]
+	var i=home_rng.randi_range(0,face_deck.size()-1)
+	if face_deck[i]==home_face:i=(i+1)%face_deck.size()
+	home_face=face_deck.pop_at(i)
+	face_age=0.0
+
+func _logo_points():
+	# Equal spacing along the first loop. Reflect at the shared centre bead.
+	var curve=Curve2D.new()
+	for i in 65:
+		var t=PI*i/64.0
+		curve.add_point(Vector2(36*sin(t),17*sin(2*t)))
+	for i in range(1,13):
+		logo_curve.append(curve.sample_baked(curve.get_baked_length()*i/13.0,true))
 
 func _ready():
 	prepare_art()
+	home_rng.randomize()
+	_next_face()
+	_logo_points()
 	preview="--preview" in OS.get_cmdline_user_args()
 	profile.volatile_mode=profile.volatile_mode or preview or DisplayServer.get_name()=="headless"
 	profile.load_disk()
 	album.load_saved(data)
 	selected=data.pilot
+	field.position=Vector2(0,90)
+	field.size=Vector2(400,620)
+	field.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	field.clip_contents=true
+	add_child(field)
 	add_child(audio)
 	audio.configure(data.music and not profile.volatile_mode,data.sound and not profile.volatile_mode)
 	audio.music("menu")
@@ -64,12 +95,16 @@ func change(next:String):
 	pressed=""
 	buttons.clear()
 	scene=next
+	# With expand stretching a fractional viewport unit rounds to the next row.
+	# A same-device screenshot should sample each pixel once on the way back.
+	texture_filter=TEXTURE_FILTER_NEAREST if next=="photo" else TEXTURE_FILTER_PARENT_NODE
 	age=0.0
+	if scene=="home":_next_face()
 	if scene in ["ready","play"]:
 		audio.music("boss" if arena.boss else "run")
-	elif scene in ["end","pause"] or from_pause: audio.music("off")
+	elif scene in ["impact","end","pause"] or from_pause: audio.music("off")
 	else: audio.music("menu")
-	if arena: arena.visible=scene in ["ready","play"]
+	if arena: arena.visible=scene in ["ready","play","impact"]
 	for node in boss_preview: node.queue_free()
 	boss_preview.clear()
 	if scene=="map" or (scene=="book" and panel==0): _add_faces()
@@ -116,31 +151,48 @@ func play(at:int,snapshot:Dictionary={}):
 	practice=snapshot.has("practice_item") or snapshot.has("practice_boss")
 	if arena: arena.queue_free()
 	arena=Arena.new()
-	arena.position=Vector2(0,90)
-	add_child(arena)
+	field.add_child(arena)
 	start_snapshot=snapshot.duplicate(true)
 	if not start_snapshot.has("seed"): start_snapshot.seed=randi()
 	arena.setup(at,selected,start_snapshot,data)
 	arena.finished.connect(_end)
 	arena.sound.connect(_effect)
+	arena.found.connect(_power)
 	if not practice:arena.found.connect(func(id): data.items=int(data.items)|(1<<id))
 	change("ready")
 
 
+func _power(id:int):
+	audio.power(id)
+	if data.vibrate and not profile.volatile_mode:Input.vibrate_handheld(12)
+
 func _effect(key):
 	audio.sfx(key)
-	if data.vibrate and key in ["pickup","die","hit","record","choose"]:
+	if data.vibrate and not profile.volatile_mode and key in ["pickup","warp","die","hit","record","choose"]:
 		Input.vibrate_handheld(40 if key in ["die","hit"] else 12)
 
 func _end(won:bool):
 	results={"won":won,"best":arena.level==0 and arena.elapsed>data.best}
 	if not practice:
-		album.record(arena,data,profile.volatile_mode)
 		results.earned=profile.reward(arena,won)
 	else:results.best=false
 	if won and arena.level%5==0: results.title=Boss.title(arena.level/5)
-	change("end")
 	_effect("clear" if won else ("record" if results.best else "die"))
+	if not won and not practice and DisplayServer.get_name()!="headless":
+		# Keep both layers visible through the first draw after the fatal tick.
+		# No further arena steps run while the impact is on screen.
+		var flight=arena
+		change("impact")
+		arena.queue_redraw()
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		if scene!="impact" or arena!=flight:return
+		var frame=get_viewport().get_texture().get_image()
+		results.captured=album.record(arena,frame,data,profile.volatile_mode)
+		if results.captured:profile.save()
+		await get_tree().create_timer(.16).timeout
+		if scene!="impact" or arena!=flight:return
+	change("end")
 
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
@@ -162,11 +214,16 @@ func back():
 			detail=focus_medal/6
 			change("book")
 		"album":change(return_scene)
-		"home":pass
+		"photo":change("album")
+		"home","impact":pass
 		_:home()
 
 func _process(dt):
+	if scene=="impact":return
 	seconds+=dt
+	if scene=="home" and data.motion and finger==-2:
+		face_age+=dt
+		if face_age>=6.0:_next_face()
 	age+=dt
 	notify_t-=dt
 	if scene in ["home","ready","play","end","pause"] or age<.4 or notify_t>-.1:
@@ -186,7 +243,7 @@ func _at(p:Vector2)->String:
 	return ""
 
 func _input(e):
-	if preview:return
+	if preview or scene=="impact":return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_ESCAPE,KEY_P:back()
@@ -216,26 +273,26 @@ func _input(e):
 		finger=id
 		down_point=p
 		last_point=p
-		if scene=="play" and pressed=="":arena.begin_drag(p-arena.position)
+		if scene=="play" and pressed=="":arena.begin_drag(p-field.position)
 	elif id==finger:
 		if tap:
 			if scene=="play":
-				if pressed=="" and p!=last_point:arena.drag_to(p-arena.position,p-last_point)
+				if pressed=="" and p!=last_point:arena.drag_to(p-field.position,p-last_point)
 				arena.end_drag()
 			var cmd=pressed
 			finger=-2
 			pressed=""
 			if scene=="hangar" and absf(p.x-down_point.x)>46 and down_point.y<475:
 				choose_pilot(selected+(1 if down_point.x>p.x else -1))
-			elif scene in ["album","award","book"] and absf(p.x-down_point.x)>52:
+			elif scene in ["album","photo","award","book"] and absf(p.x-down_point.x)>52:
 				var forward=p.x<down_point.x
 				if scene=="award":act("newer" if forward else "older")
-				elif scene=="album":act("next_pic" if forward else "prev_pic")
-				elif (forward and detail<4) or (not forward and detail>0):act("more" if forward else "prev")
+				elif scene in ["album","photo"]:act("next_pic" if forward else "prev_pic")
+				elif (forward and detail<(5 if panel==1 else 4)) or (not forward and detail>0):act("more" if forward else "prev")
 			elif cmd!="" and cmd==_at(p) and down_point.distance_to(p)<28:
 				act(cmd)
 		elif scene=="play" and pressed=="":
-			arena.drag_to(p-arena.position,p-last_point)
+			arena.drag_to(p-field.position,p-last_point)
 		last_point=p
 	queue_redraw()
 
@@ -244,9 +301,19 @@ func note(s):
 	notify_t=1.8
 
 func act(cmd:String):
+	if scene=="impact":return
 	audio.sfx("tap")
 	match cmd:
 		"back":back()
+		"book_return":
+			detail=arena.practice_item/6
+			panel=1
+			arena.queue_free()
+			arena=null
+			practice=false
+			change("book")
+		"next_item":
+			play(0,{"practice_item":(arena.practice_item+1)%Arena.ITEMS.size()})
 		"home":home()
 		"left","right":choose_pilot(selected+(1 if cmd=="right" else -1))
 		"unlock":
@@ -272,13 +339,15 @@ func act(cmd:String):
 			detail=0
 			change("book")
 		"album":
+			if album.cards.is_empty():return
 			return_scene=scene
 			album.flip(-album.index)
 			change("album")
+		"photo":change("photo")
 		"prev_pic","next_pic":album.flip(1 if cmd=="next_pic" else -1)
 		"older","newer":focus_medal=posmod(focus_medal+(1 if cmd=="newer" else -1),30)
 		"prev","more":
-			detail+=1 if cmd=="more" else -1
+			detail=clampi(detail+(1 if cmd=="more" else -1),0,5 if panel==1 else 4)
 			change("book")
 		"endless":play(0)
 		"map":
@@ -319,8 +388,6 @@ func act(cmd:String):
 			if cmd.begins_with("award"):
 				focus_medal=int(cmd.trim_prefix("award"))
 				change("award")
-			elif cmd=="laugh":
-				play(15,{"practice_boss":true})
 			elif cmd.begins_with("face"):
 				play(int(cmd.trim_prefix("face"))*5,{"practice_boss":true})
 			elif cmd.begins_with("try"):
@@ -338,15 +405,19 @@ func _draw():
 	match scene:
 		"home":_home_ui()
 		"hangar":_hangar()
-		"ready","play":_hud()
+		"ready","play","impact":_hud()
 		"pause","end":_result_ui()
 		"map":_map_ui()
 		"settings":_settings_ui()
 		"log":_log_ui()
 		"book":_book_ui()
 		"album":_album_ui()
+		"photo":
+			var bounds=Rect2(-position,full.size)
+			if album.image:draw_texture_rect(album.image,album.fit(album.image.get_size(),bounds),false)
+			hit(bounds,"back")
 		"award":_award_detail()
-	if notify_t>0:
+	if notify_t>0 and scene not in ["impact","photo"]:
 		box(Rect2(46,714,308,41),INK,21)
 		label(notify_text,200,734,13,PAPER)
 
@@ -379,26 +450,57 @@ const LOGO = [
 ]
 const CONFETTI=[Color("ef2856"),Color("277be3"),Color("13b777"),Color("ffb708"),Color("935ee5"),Color("ff6d22"),Color("283963")]
 
+func _mode_logo(i:int,p:Vector2,held:bool):
+	var scale_factor=.91 if held else 1.0
+	var r=3.55*scale_factor
+	if i==0:
+		disk(p,r,INK)
+		for side in [-1,1]:
+			for j in logo_curve.size():
+				disk(p+logo_curve[j]*Vector2(side,1)*scale_factor,r,CONFETTI[(j*3+side+7)%7])
+	else:
+		# The dots on the cloth follow one gentle fold.
+		for j in 7:
+			disk(p+Vector2(-17,-21+j*7.55)*scale_factor,r,CONFETTI[(j*2+1)%7])
+		for x in range(1,6):
+			for y in (3 if x<5 else 2):
+				var q=Vector2(-17+7.55*x,-20.0+y*7.55+2.1*sin(x*1.05))
+				disk(p+q*scale_factor,r,CONFETTI[(2*x+3*y+5)%7])
+
+const SCATTER=[
+	Vector2(16,107),Vector2(54,137),Vector2(68,92),Vector2(100,113),
+	Vector2(127,81),Vector2(161,99),Vector2(215,89),Vector2(241,109),
+	Vector2(288,89),Vector2(321,114),Vector2(373,96),Vector2(26,160),
+	Vector2(86,172),Vector2(112,141),Vector2(17,211),Vector2(61,201),
+	Vector2(99,219),Vector2(37,249),Vector2(92,277),Vector2(43,300),
+	Vector2(290,139),Vector2(331,160),Vector2(378,139),Vector2(302,194),
+	Vector2(366,194),Vector2(338,225),Vector2(287,244),Vector2(379,252),
+	Vector2(321,271),Vector2(358,299),Vector2(268,288),Vector2(129,251)
+]
+
 func _home_ui():
 	var t=seconds if data.motion else 0.0
 	glyph("coin",Vector2(38,51),.88)
 	label(str(data.coins),53,51,16,INK,-1)
 	round_btn(357,51,"settings","settings")
-	for i in 29:
-		var x=fposmod(i*157.97+sin(t*.51+i)*12,388)+6
-		var y=78+fposmod(i*73.3+i*i*.97+sin(t*.8+i)*12,215)
-		if x>128 and x<272 and y>125:continue
-		disk(Vector2(x,y),4+(i*3)%6,CONFETTI[(i*5)%7])
-	# A single face floats above the flight path.
-	var cy=199+sin(2*t)*6
-	for i in 16:
-		var f=fposmod(i*.618+ t*.2,1)
-		var p=Vector2(200+sin(41*f)*24*f,cy+22+f*112)
-		splat(p,3.4+f*2.2,Color(CONFETTI[i%7],.54*(1-f*.8)),i)
-	draw_texture_rect(Boss.Atlas.FACES[2][2],Rect2(145,cy-55,110,110),false)
-	hit(Rect2(145,cy-55,110,110),"laugh")
-	plane(Vector2(200,330+sin(t*2)*3),16,-PI/2,selected)
-	hit(Rect2(115,246,170,115),"hangar")
+	# Fixed scatter keeps the silhouette clear as the face changes.
+	for i in SCATTER.size():
+		var point:Vector2=SCATTER[i]+Vector2(sin(t*.51+i)*4,sin(t*.8+i)*5)
+		disk(point,6.1+fmod(i*3.7,3.8),CONFETTI[(i*5)%7])
+	var cy=197+sin(2*t)*4
+	for i in 14:
+		var f=fposmod(i*.618+t*.2,1)
+		var p=Vector2(200+sin(41*f)*27*f,cy+47+f*91)
+		splat(p,5.2+f*2,Color(CONFETTI[i%7],.67*(1-f*.73)),i)
+	var zoom=1.0
+	if data.motion:
+		zoom+=.08*sin(minf(1,face_age/.34)*PI)
+		zoom-=.16*smoothstep(5.86,6.0,face_age)
+	var side=130*zoom
+	draw_texture_rect(Boss.Atlas.FACES[home_face-1][2],Rect2(200-side*.5,cy-side*.5,side,side),false)
+	hit(Rect2(128,cy-68,144,136),"face"+str(home_face))
+	plane(Vector2(200,330+sin(t*2)*3),20,-PI/2,selected)
+	hit(Rect2(115,263,170,101),"hangar")
 	for row in LOGO.size():
 		for j in LOGO[row].length():
 			if LOGO[row][j]!="1":continue
@@ -407,10 +509,10 @@ func _home_ui():
 		var x=118+i*164
 		var key="endless" if i==0 else "map"
 		var color=SKY if key==pressed else INK
-		glyph("endless" if i==0 else "flag",Vector2(x,539),1.52,color)
-		label(["无尽","冒险"][i],x,585,18,color)
-		label(clock_text(data.best) if i==0 else "%03d / 255"%data.max_level,x,619,15,MUTED)
-		hit(Rect2(x-78,495,156,163),key)
+		_mode_logo(i,Vector2(x,528),pressed==key)
+		label(["无尽","冒险"][i],x,581,18,color)
+		label(clock_text(data.best) if i==0 else "%03d / 255"%data.max_level,x,612,15,MUTED)
+		hit(Rect2(x-78,478,156,169),key)
 	round_btn(98,733,"log","log",PAPER,MUTED)
 	plane(Vector2(200,734),13,-.95,selected)
 	hit(Rect2(167,705,66,56),"hangar")
@@ -450,14 +552,35 @@ func _hud():
 	glyph("coin",Vector2(326,52),.81)
 	label(str(a.coins),374,51,16,INK,1)
 	if scene=="ready":
-		var msg="按住拖动" if a.elapsed==0 else "拖动继续"
+		var msg="任意位置滑动，手速就是飞行速度" if a.elapsed==0 else "拖动继续"
 		if a.boss and a.elapsed==0:msg=Boss.hint(a.boss_id)
 		if practice:
-			if a.practice_item>=0:msg=Arena.ITEMS[a.practice_item][1]
+			if a.practice_item>=0:
+				msg=Arena.ITEMS[a.practice_item][1]
+				round_btn(50,748,"back","book_return")
+				round_btn(350,748,"next","next_item")
 			msg="试飞   "+msg
-		label(msg,200,749,14,MUTED)
+		label(msg,200,749,14,MUTED,0,false,256 if practice else 340)
 	elif a.exit_open:label("飞向顶部出口",200,749,14,MINT)
-	elif a.message_t>0:label(a.message,200,749,14,MUTED)
+	elif a.message_t>0 and a.item_tip<0:label(a.message,200,749,14,MUTED)
+	else:
+		var tip=a.item_tip if a.message_t>0 else -1
+		if tip<0:
+			# Keep the two less familiar gestures visible while the player can use them.
+			for ongoing in [11,27,24,14,6,19,35,26,13,3,25,29,10,16,8,9,18,20,22,15]:
+				if a.buffs.has(ongoing):
+					tip=ongoing
+					break
+		if tip>=0:
+			var info=Arena.ITEMS[tip]
+			var caption=info[0]+"   "+info[1]
+			var x=200-minf(300,font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)*.5
+			Icons.draw(self,tip,Vector2(x-4,749),13)
+			label(caption,x+17,749,14,INK,-1,false,300)
+			if a.buffs.has(tip) and a.buffs[tip]<12:
+				var tint=Arena.Feedback.HUES[tip]
+				var span=clampf(a.buffs[tip]/a.buff_total.get(tip,4.0),0,1)
+				draw_arc(Vector2(x-4,749),17,-PI/2,-PI/2+TAU*span,40,tint,2,true)
 
 func _result_ui():
 	var pause=scene=="pause"
@@ -466,7 +589,7 @@ func _result_ui():
 	var title="暂停" if pause else ("过关" if won else ("新纪录" if results.best else "飞行结束"))
 	if won and a.level==255:title="谢谢你飞到这里"
 	label(title,200,157,28,INK,0,true)
-	var face=2 if won or results.get("best",false) else 15
+	var face=(a.boss_id-1 if a.boss_id>0 else (10 if won or results.get("best",false) else 15))
 	if pause:plane(Vector2(200,264),36,-1.0,a.pilot)
 	else:draw_texture_rect(Boss.Atlas.FACES[face][2],Rect2(157,221,86,86),false)
 	label(clock_text(a.elapsed),200,379,43,INK,0,true)
@@ -482,14 +605,22 @@ func _result_ui():
 	elif won and a.level<255:action_btn(553,"下一关","next")
 	elif won:action_btn(553,"返回主页","home")
 	else:action_btn(553,"再来一次","again")
-	if pause:
+	if practice and a.practice_item>=0:
+		round_btn(79,694,"home","home")
+		Icons.draw(self,a.practice_item,Vector2(200,694),16)
+		hit(Rect2(151,663,98,86),"book_return")
+		round_btn(321,694,"next","next_item")
+		label("主页",79,729,13,MUTED)
+		label("道具图鉴",200,729,13,MUTED)
+		label("下一件",321,729,13,SKY)
+	elif pause:
 		round_btn(149,701,"home","home")
 		round_btn(251,701,"settings","settings")
-	elif not practice and a.kills>0 and not album.cards.is_empty():
+	elif results.get("captured",false):
 		round_btn(138,697,"home","home")
 		mark("picture",Vector2(263,697),1.0,SKY)
 		label("主页",138,733,12,MUTED)
-		label("本局画纸",263,733,12,SKY)
+		label("中弹瞬间",263,733,12,SKY)
 		hit(Rect2(206,665,112,91),"album")
 	else:round_btn(200,701,"home","home")
 
@@ -650,10 +781,10 @@ func _book_ui():
 				var y=215+i*63
 				var id=detail*6+i
 				hit(Rect2(26,y-30,348,60),"try"+str(id))
-				Icons.draw(self,id,Vector2(47,y),14)
+				Icons.draw(self,id,Vector2(47,y),18.5)
 				glyph("next",Vector2(359,y),.58,MUTED)
 				label(Arena.ITEMS[id][0],80,y,16,INK,-1)
-				label(Arena.ITEMS[id][1],149,y,13,MUTED,-1,false,193)
+				label(Arena.ITEMS[id][1],146,y,13,MUTED,-1,false,198)
 				line(Vector2(28,y+31),Vector2(372,y+31),RULE,1)
 		else:
 			for i in mini(12,51-detail*12):
@@ -665,7 +796,7 @@ func _book_ui():
 					glyph("lock",Vector2(x,y),.9,Color("b0b7c5"))
 				else:hit(Rect2(x-40,y-39,80,87),"face"+str(id))
 				label(Boss.title(id) if id*5<=data.cleared else "%03d"%[id*5],x,y+39,13,MUTED)
-		_pager(5)
+		_pager(6 if panel==1 else 5)
 	for i in 3:
 		var x=87+113*i
 		var col=INK if panel==i else MUTED
@@ -683,27 +814,42 @@ func _album_ui():
 	round_btn(47,52,"back","back")
 	label("飞行画册",200,52,18,INK,0,true)
 	label("%d / %d"%[album.index+1,album.cards.size()],366,52,14,MUTED,1)
-	box(Rect2(37,100,326,557),Color("f3f4f7"),4)
-	box(Rect2(34,96,326,556),PAPER,3,1,RULE)
-	if album.image:draw_texture_rect(album.image,Rect2(38,100,318,493),false)
-	line(Vector2(50,592),Vector2(345,592),RULE,1)
-	plane(Vector2(66,620),11,-1,int(card.pilot))
-	label("JULIUS",88,620,17,INK,-1,true)
-	label(clock_text(card.time),340,609,17,INK,1,true)
-	label(("无尽" if card.level==0 else "第 %d 关"%card.level)+"  /  %d 点"%card.kills,340,633,12,MUTED,1)
+	box(Rect2(40,100,326,566),Color("f3f4f7"),8)
+	box(Rect2(37,96,326,566),PAPER,8,1,RULE)
+	if album.image:
+		var bounds=Rect2(41,100,318,490)
+		draw_texture_rect(album.image,album.fit(album.image.get_size(),bounds),false)
+		hit(Rect2(37,96,326,566),"photo")
+	line(Vector2(53,590),Vector2(347,590),RULE,1)
+	plane(Vector2(68,626),12,-1,int(card.pilot))
+	label("中弹瞬间" if card.get("impact",false) else "本局画纸",91,614,16,INK,-1,true)
+	label("点按放大",91,638,12,SKY,-1)
+	label(clock_text(card.time),340,614,17,INK,1,true)
+	label(("无尽" if card.level==0 else "第 %d 关"%card.level)+"  /  %d 点"%card.kills,340,638,12,MUTED,1)
 	if album.cards.size()>1:
 		round_btn(58,718,"back","prev_pic")
 		round_btn(342,718,"next","next_pic")
 	label("自动保留最近四张",200,718,14,MUTED)
 
 func _capture_series():
+	if DisplayServer.get_name()=="headless":
+		push_error("Preview screenshots require a rendering display")
+		get_tree().quit(1)
+		return
+	if DirAccess.make_dir_recursive_absolute("res://builds")!=OK:
+		push_error("Could not create screenshot directory")
+		get_tree().quit(1)
+		return
+	home_face=6
 	await _snap("home")
 	act("map")
 	await _snap("map")
-	act("launch")
+	play(1,{"seed":376})
 	await _snap("ready")
 	change("play")
+	arena.safe=4.0
 	for i in 210:arena.step(1.0/60)
+	arena.safe=0
 	await _snap("play")
 	change("pause")
 	await _snap("pause")
@@ -711,7 +857,9 @@ func _capture_series():
 	for k in [5,15,255]:
 		play(k,{"seed":55})
 		change("play")
+		arena.safe=4.0
 		for i in (115 if k==5 else 174):arena.step(1.0/60)
+		arena.safe=0
 		await _snap("boss%d"%k)
 		home()
 	act("hangar")
@@ -721,6 +869,8 @@ func _capture_series():
 	act("items")
 	for j in 4:act("more")
 	await _snap("items")
+	act("more")
+	await _snap("items6")
 	act("medals")
 	await _snap("medals")
 	act("award7")
@@ -734,19 +884,40 @@ func _capture_series():
 	arena.drag_to(Vector2.ZERO,Vector2(55,-120))
 	for i in 178:arena.step(1./60.)
 	await _snap("light")
+	arena.end_drag()
 	arena.safe=0
-	arena._hurt()
+	# Let a real dot hit once the sweeper's protection expires.
+	for i in 1200:
+		arena.step(1./60.)
+		if arena.done:break
+	if scene!="impact":
+		push_error("Preview did not reach a fatal collision")
+		get_tree().quit(1)
+		return
+	var hit_frame=await _snap("hit")
+	while scene=="impact":await get_tree().process_frame
 	await _snap("end")
 	act("album")
 	await _snap("album")
+	act(_at(Vector2(200,300)))
+	var full_frame=await _snap("full")
+	if scene!="photo" or hit_frame.get_data()!=full_frame.get_data():
+		push_error("Full album photo differs from impact frame")
+		get_tree().quit(1)
+		return
+	print("Album: impact and full photo match pixel for pixel.")
 	home()
 	act("settings")
 	await _snap("settings")
 	get_tree().quit()
 
 func _snap(file):
-	age=1.0
+	if scene!="impact":age=1.0
 	queue_redraw()
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://builds/"+file+".png"))
+	var frame=get_viewport().get_texture().get_image()
+	if frame.save_png(ProjectSettings.globalize_path("res://builds/"+file+".png"))!=OK:
+		push_error("Failed to save preview: "+file)
+		get_tree().quit(1)
+	return frame

@@ -13,9 +13,8 @@ Engine.get_license_text(), Engine.get_copyright_info() and Engine.get_license_in
 Noto Emoji PNGs — Google, Apache 2.0. See emoji/LICENSE*.
 Outfit and a subset of Noto Sans SC — SIL OFL 1.1. See fonts/*-OFL.txt.
 
-Music adapted from historical public-domain scores.
-Scott Joplin, The Entertainer, 1902, John Stark & Son (plate 10-4).
-Edvard Grieg, In the Hall of the Mountain King, Peer Gynt Suite I, Op. 46,
-piano version, Peters edition ca. 1910 (plate 9563).
+Music adapted from a historical public-domain score.
+Isaac Albéniz, Chants d’Espagne, Op. 232, No. 1, Prélude.
+Casa Dotesio, Barcelona, ca. 1901, plate 22. Sibley Music Library.
 Project audio renders and effects — CC0 1.0, see docs/audio.md.
 https://creativecommons.org/publicdomain/zero/1.0/

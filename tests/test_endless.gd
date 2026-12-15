@@ -31,6 +31,13 @@ func test():
 	a.setup(0,0,{"seed":416},Profile.new().data)
 	a.safe=600
 	a.paint.enabled=false
+	a.dots.clear()
+	a.elapsed=28
+	a.wave_cd=0
+	a._waves(.01)
+	check(a.formation.size()==22 and a.dots.is_empty(),"heart is telegraphed before contact")
+	a._waves(.96)
+	check(a.dots.size()==22 and a.dots[0].col==a.PINK,"heart preserves pigment")
 	a.elapsed=72.48
 	a.step(.01)
 	check(a.director.pending==0 and not a.boss,"before warning")
