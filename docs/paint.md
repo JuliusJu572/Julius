@@ -27,4 +27,6 @@ mkdir -p builds
 godot --audio-driver Dummy --resolution 480x960 -- --preview
 ```
 
+源码预览写入项目的 `builds/`。用导出包运行 `--preview` 时，文件改写到 `user://previews/`，启动日志会显示实际路径。预览使用临时存档。
+
 该测试校验实际消除路径、48 种变体的中心颜色和透明度、边缘裁切、两千次重叠、相册副本独立性和缓存上限。输出的计时只包括处理两千滴墨水所用的 CPU 时间，手机帧率需要单独实测。

@@ -40,6 +40,7 @@ var from_pause=false
 var boss_preview=[]
 var practice=false
 var preview=false
+var preview_directory="res://builds"
 var home_rng=RandomNumberGenerator.new()
 var home_face=0
 var face_age=0.0
@@ -836,10 +837,14 @@ func _capture_series():
 		push_error("Preview screenshots require a rendering display")
 		get_tree().quit(1)
 		return
-	if DirAccess.make_dir_recursive_absolute("res://builds")!=OK:
+	# Exported packs are read-only, including when run with the editor binary.
+	if FileAccess.file_exists("res://project.binary") or not FileAccess.file_exists("res://project.godot"):
+		preview_directory="user://previews"
+	if DirAccess.make_dir_recursive_absolute(preview_directory)!=OK:
 		push_error("Could not create screenshot directory")
 		get_tree().quit(1)
 		return
+	print("Preview folder: ",ProjectSettings.globalize_path(preview_directory))
 	home_face=6
 	await _snap("home")
 	act("map")
@@ -917,7 +922,7 @@ func _snap(file):
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var frame=get_viewport().get_texture().get_image()
-	if frame.save_png(ProjectSettings.globalize_path("res://builds/"+file+".png"))!=OK:
+	if frame.save_png(ProjectSettings.globalize_path(preview_directory.path_join(file+".png")))!=OK:
 		push_error("Failed to save preview: "+file)
 		get_tree().quit(1)
 	return frame
