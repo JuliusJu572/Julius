@@ -51,3 +51,38 @@ IOS_BUILD=1 ./scripts/export.sh ios
 ## iOS 验收范围
 
 本项目使用通用 iOS 设备目标编译。实测官方 Godot 4.8 导出模板的模拟器库存在架构差异，libgodot 提供 x86_64，AccessKit 提供 arm64。当前模拟器构建链接失败，设备目标 arm64 编译不受此问题影响。
+
+## 在 iPhone 上试飞
+
+日常试玩可在 Xcode 顶部选择 **Julius Play**，再选手机并按 Run。它沿用同一份 Debug 构建、Bundle ID 和签名配置，运行时不附加 LLDB。原来的 **Julius** 方案仍能打断点、单步调试。两套方案由 `scripts/export.sh` 同时生成。新旧版本使用同一个开发团队和应用标识时，建议直接覆盖安装，保留飞行记录。
+
+如果只在 Xcode 中启动很慢，可让同一个安装包分别从手机桌面、Julius Play 和 Julius 启动，比较真正结束上一次进程后的首次进入时间。每种方式重复几次，冷启动和从后台回到前台分开记录。只有调试方式明显变慢时，优先检查 Xcode 的设备连接、符号处理和等待附加的时间。可参考 Apple 的[启动时间说明](https://developer.apple.com/documentation/xcode/reducing-your-app-s-launch-time)和[运行方案设置](https://developer.apple.com/documentation/xcode/customizing-the-build-schemes-for-a-project)。
+
+### 启动图与加载反馈
+
+1. iOS 先显示系统的 Launch Screen。它使用纸飞机和彩点字标，按屏幕等比居中。Godot 的引擎启动图与之共用同一套图样，不设强制展示时长。Android 系统沿用自适应飞机图标，使用白底，跳过第二次引擎启动图。
+2. 进入游戏脚本后，先画纸飞机与字标，后台读取 91 张表情、65 份短音效、首页首段音乐，随后加载主场景。此阶段超过 250 毫秒时出现跳动的彩点。2 秒后显示已用时间和所处步骤，仍在读图或音频时显示已完成的资源数。切到后台的时间不计入提示。
+3. 达到 10 秒时可点「等待太久？」查看恢复办法，资源就绪仍会自动进入。Godot 没有提供安全取消进行中请求的接口，只有明确加载失败才会出现「重新加载」。系统启动图显示期间，游戏脚本还无法计时或响应触摸。该提示不会结束进程，也不保证 10 秒内完成系统启动。
+
+移动端每次启动在本机覆盖 `user://julius-launch.log`。仅记录 UTC 起始时间、构建版本及各阶段的引擎计时，不记录设备标识或玩家信息，不联网。可在 Xcode 的 Devices and Simulators 下载开发版应用容器查看。调试控制台也会输出同样的阶段行。
+
+| 最后一项 | 后续应检查的阶段 |
+| --- | --- |
+| 这次启动没有新记录 | 系统加载、调试器、引擎初始化，或日志文件无法创建 |
+| `loading_1` | 首批图片与声音资源 |
+| `assets` | 主场景与脚本 |
+| `resources` | 实例化场景 |
+| `home_enter` | 本地记录、声音播放器、主页布局 |
+| `home_ready` | 首页首次渲染 |
+| `home_frame` | 首页已完成一帧渲染，应检查后续输入和前后台切换 |
+
+### 生成与检查
+
+在有图形界面的机器上运行第一条命令可用当前默认机身和主页点阵重绘两张启动 PNG。导出脚本逐字节比对 iOS 的两种倍率资源。测试会模拟明确失败、点击重试、慢加载、后台停留，并真正加载一次主场景。延迟和失败仅由测试脚本注入。
+
+```sh
+godot --audio-driver Dummy --script scripts/render_launch.gd
+godot --headless --import
+godot --headless --script tests/test_launch.gd
+godot --resolution 440x956 --audio-driver Dummy --script tests/test_launch.gd -- --shots=res://builds/Launch
+```

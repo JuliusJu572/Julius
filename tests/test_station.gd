@@ -140,6 +140,114 @@ func test_station() -> void:
 	a.free()
 
 
+# Keep the real Boss damage and Arena.step paths, fixing only the target's
+# movement so changes of patrol or frame rate do not skew the comparison.
+class Target extends "res://game/boss.gd":
+	func step(_dt: float, _player: Vector2) -> void:
+		pass
+
+
+func station_damage(distance: float, automatic: bool, hz: int, mounted:=true) -> float:
+	var a := fresh()
+	a.boss = Target.new()
+	a.add_child(a.boss)
+	a.boss.setup(1,100.0)
+	a.boss.position = ORIGIN + Vector2.UP*distance
+	if not automatic: a.shot_cd = 60
+	if mounted: a.pickup(24, ORIGIN)
+	for tick in 6*hz: a.step(1.0/hz)
+	var damage: float = a.boss.max_hp - a.boss.hp
+	a.free()
+	return damage
+
+
+func test_station_balance() -> void:
+	var a := fresh()
+	a.pickup(24, ORIGIN)
+	a.begin_drag(ORIGIN)
+	a.drag_to(ORIGIN + Vector2.RIGHT*40, Vector2.RIGHT*40)
+	var previous: float = a.tricks.bearing
+	a.step(STEP)
+	var degrees := rad_to_deg(absf(angle_difference(previous, a.tricks.bearing)))
+	a.drag_to(ORIGIN + Vector2(40, 6), Vector2.DOWN*6)
+	var correction := rad_to_deg(a.tricks.aim_goal)
+	advance(a, 119)
+	check(a.tricks.rounds.size() >= 2, "multiple active rows after warmup")
+	if a.tricks.rounds.size() < 2:
+		a.free()
+		return
+	var spacing := (a.tricks.rounds[-1][0] as Vector2).distance_to(a.tricks.rounds[-2][0])
+	advance(a, 240)
+	print("Station 60 Hz: %.1f deg/tick, correction %.2f deg, %.2f spacing, %d rows" %
+		[degrees, correction, spacing, a.tricks.rounds_fired])
+	check(absf(degrees-12.0)<.001 and absf(correction-14.04)<.01, "turn cap and fine adjustment")
+	check(absf(spacing-490.0/30)<.001, "steady row spacing")
+	check(a.tricks.rounds_fired==121 and a.tricks.finish_pulses==3, "campaign firing window")
+	a.free()
+	for hz in [30,60,120]:
+		var direct := station_damage(180, false, hz)
+		var close := station_damage(82, false, hz)
+		var both := station_damage(82, true, hz)
+		var base := station_damage(82, true, hz, false)
+		check(absf(direct-5.6)<.001, "shared damage cap at %d Hz" % hz)
+		check(absf(close-direct-.6)<.001, "three light pulses at %d Hz" % hz)
+		check(is_equal_approx(base,11.0) and absf(both-base-close)<.001, "pilot damage unchanged")
+		print("Station %d Hz: distant %.2f, near %.2f, with pilot %.2f, pilot only %.2f" %
+			[hz, direct, close, both, base])
+	# Endless has a slightly longer active window and a lower first HP pool.
+	a = fresh()
+	a.level = 0
+	a.director.eta = 20.0
+	a.boss = Target.new()
+	a.add_child(a.boss)
+	a.boss.setup(3,28.0)
+	a.boss.position = ORIGIN + Vector2.UP*82
+	a.pickup(24, ORIGIN)
+	advance(a,382)
+	check(not a.buffs.has(24) and a.tricks.rounds_fired==128, "longer endless sweep")
+	check(a.boss!=null and a.boss.hp>8.0, "full near sweep with pilot leaves first visitor alive")
+	if a.boss: print("Endless station: %d rows, %.2f HP left of 28" % [a.tricks.rounds_fired, a.boss.hp])
+	a.free()
+
+
+func test_aim_settings() -> void:
+	for gain in [.6, 1.4, 2.2]:
+		for reduced in [false,true]:
+			var a := fresh()
+			a.sensitivity = gain
+			a.view_motion = not reduced
+			a.relative = not reduced
+			a.offset = 70
+			a.pickup(24, ORIGIN)
+			a.begin_drag(Vector2(12,24))
+			a.drag_to(Vector2(14,24),Vector2(2,0))
+			a.step(STEP)
+			check(not a.tricks.controlled, "ignore small finger jitter")
+			a.drag_to(Vector2(54,24),Vector2(40,0))
+			advance(a, 3)
+			check(absf(rad_to_deg(a.tricks.bearing)+54)<.001, "turn independent of flight and motion options")
+			a.drag_to(Vector2(54,30),Vector2(0,6))
+			advance(a, 8)
+			check(absf(rad_to_deg(a.tricks.bearing)-14.04)<.01 and a.player==ORIGIN, "fine aim from raw drag")
+			a.free()
+
+	var a := fresh()
+	a.start_boss(1,50)
+	a.shot_cd = 60
+	a.angle = PI/2
+	a.pickup(24, ORIGIN)
+	check(a.boss.hp==50, "no free boss damage for mounting")
+	advance(a,48)
+	a.step(.10)
+	check(a.tricks.rounds_fired==4 and a.boss.hp==50, "catch up in one long tick without off-axis damage")
+	for i in range(1,a.tricks.rounds.size()):
+		var gap: float = a.tricks.rounds[i-1][0].distance_to(a.tricks.rounds[i][0])
+		check(absf(gap-490.0/30)<.001, "catch-up rows stay separated")
+	a.burst(a.boss.position,30,a.RED)
+	check(a.boss.hp==48, "unrelated ink bursts retain normal damage")
+	a.free()
+
+
 func test_portal() -> void:
 	var a := fresh()
 	a.pickup(11, ORIGIN)
@@ -311,6 +419,8 @@ func test_split_and_fans() -> void:
 func _run() -> void:
 	test_relative_stroke()
 	test_station()
+	test_station_balance()
+	test_aim_settings()
 	test_portal()
 	test_loop()
 	test_waves()

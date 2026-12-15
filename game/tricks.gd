@@ -4,6 +4,13 @@ extends RefCounted
 const DURATION = [6.35,5.2,3.4,5.0,2.2,5.5]
 const GOLD = Color("ffbc04")
 const PROTECTED=52.0
+const AIM_RADIUS := 24.0
+const TURN_RATE := TAU * 2.0
+const ROW_INTERVAL := 1.0 / 30.0
+const ROW_SPEED := 490.0
+const BOSS_INTERVAL := .30
+const BOSS_DAMAGE := .4
+const PULSE_DAMAGE := .2
 var post=Vector2.ZERO
 var bearing=0.0
 var aim_stick=Vector2.ZERO
@@ -26,11 +33,11 @@ var outline=0.0
 var cd=0.0
 var armed=false
 
-# Each new stroke starts anywhere on the glass. A virtual handle follows
-# the finger, so turning back needs at most 14 units of travel.
+# A longer handle damps small lateral corrections. Use raw finger travel
+# independently of the pilot's flight sensitivity and touch offset.
 func steer(delta:Vector2):
-	aim_stick=(aim_stick+delta).limit_length(14)
-	if aim_stick.length_squared()<4:return
+	aim_stick=(aim_stick+delta).limit_length(AIM_RADIUS)
+	if aim_stick.length_squared()<9:return
 	aim_goal=aim_stick.angle()
 	controlled=true
 
@@ -70,31 +77,38 @@ func step(a,dt:float):
 	# Heading is manual. Every visible gold block has its own position
 	# and trajectory. Once fired, turning the station cannot bend a row.
 	if a.buffs.has(24):
-		bearing=rotate_toward(bearing,aim_goal,dt*TAU*4) if a.view_motion else aim_goal
+		# Rotation affects gameplay, so the same limit applies in reduced motion.
+		var previous: float = bearing
+		bearing=rotate_toward(previous,aim_goal,dt*TURN_RATE)
 		a.angle=bearing
 		a.display_angle=bearing
 		cadence-=dt
 		boss_cd-=dt
 		var tail=1.2 if a.level else 1.3
-		if a.buffs[24]<tail-.00001:
-			if finish_pulses<3 and a.buffs[24]<=tail-finish_pulses*.5:
-				a.burst(post,76,GOLD)
-				finish_pulses+=1
-		elif cadence<=.00001:
-			cadence+=.05
+		# Resolve each row at its own time inside the tick. A longer frame
+		# must not collapse multiple rows into the same position or angle.
+		while cadence<=.00001 and a.buffs[24]-cadence>=tail-.00001:
+			var at := clampf(dt + cadence, 0.0, dt)
+			var v := Vector2.from_angle(rotate_toward(previous, aim_goal, at*TURN_RATE))
+			# All rows advance a full tick below, including these new ones.
+			rounds.append([post + v*(PROTECTED - at*ROW_SPEED), v])
+			cadence+=ROW_INTERVAL
 			if rounds_fired%10==0:a.sound.emit("volley")
 			rounds_fired+=1
-			var v=Vector2.from_angle(bearing)
-			rounds.append([post+v*PROTECTED,v])
+		if a.buffs[24]<tail-.00001:
+			if finish_pulses<3 and a.buffs[24]<=tail-finish_pulses*.5:
+				a.burst(post,76,GOLD,PULSE_DAMAGE)
+				finish_pulses+=1
 	for i in range(rounds.size()-1,-1,-1):
 		var shot=rounds[i]
-		shot[0]+=shot[1]*dt*490
+		shot[0]+=shot[1]*dt*ROW_SPEED
 		if not Rect2(-14,-14,428,648).has_point(shot[0]):
 			rounds.remove_at(i)
 			continue
-		if a.boss and boss_cd<=0 and shot[0].distance_to(a.boss.position)<a.boss.radius+11:
-			a.boss.hit(1.5)
-			boss_cd=.23
+		# All rows share one damage clock, independent of row density.
+		if a.boss and boss_cd<=.00001 and shot[0].distance_to(a.boss.position)<a.boss.radius+11:
+			a.boss.hit(BOSS_DAMAGE)
+			boss_cd=BOSS_INTERVAL
 	# Keep vertices in the physical playfield, including on short phones.
 	if a.buffs.has(26):
 		for k in 3:

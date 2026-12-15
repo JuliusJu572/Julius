@@ -75,7 +75,7 @@ var angle = -PI/2
 const GROWTH=Tempo.GROWTH
 var display_angle=-PI/2
 var wet=[]
-const WET_SECONDS=1.2
+const WET_SECONDS=.35
 const WET_LIMIT=54
 var elapsed = 0.0
 var shield = 0
@@ -416,7 +416,8 @@ func pickup(id:int,p:Vector2,bonus:=false):
 			pickup(rng.randi_range(0,5),p,true)
 			pickup(rng.randi_range(6,16),p,true)
 	if buffs.has(id) and buffs[id]<60:durations[id]=buffs[id]
-	if boss and not bonus: boss.hit(3.2)
+	# The station rewards lining up the sweep. Mounting alone does no damage.
+	if boss and not bonus and id!=24: boss.hit(3.2)
 
 func nearest(p:Vector2)->Vector2:
 	var best = player
@@ -431,13 +432,13 @@ func nearest(p:Vector2)->Vector2:
 func pool(p:Vector2,r:float,t:float,id:int):
 	if pools.size()<150: pools.append({"p":p,"r":r*area_factor,"kind":id,"t":t})
 
-func burst(p:Vector2,r:float,col:Color):
+func burst(p:Vector2,r:float,col:Color,boss_damage:=2.0):
 	var before=kills
 	var extent = r*area_factor
 	blasts.append({"p":p,"r":extent,"t":0.0,"col":col})
 	for i in range(dots.size()-1,-1,-1):
 		if p.distance_to(dots[i].p)<extent+dots[i].r: destroy(i)
-	if boss and p.distance_to(boss.position)<extent+boss.radius: boss.hit(2)
+	if boss and p.distance_to(boss.position)<extent+boss.radius: boss.hit(boss_damage)
 	_impact(before)
 
 func beam(a:Vector2,b:Vector2,r:float):
@@ -459,7 +460,7 @@ func destroy(i:int):
 	dots.remove_at(i)
 	paint.stain(d.p,d.r*.83,d.col,kills+level*17)
 	if view_motion and paint.enabled:
-		# A brief saturated mark covers the permanent paper layer as it dries.
+		# Keep short press marks separate from the accumulated paper.
 		if wet.size()>=WET_LIMIT:wet.pop_front()
 		wet.append([d.p,d.col,d.r,elapsed,kills+7])
 	if flakes.size()<130:
@@ -473,8 +474,6 @@ func destroy(i:int):
 		cheer_face=5 if chain<20 else (30 if chain<40 else 10)
 	chain_best=maxi(chain,chain_best)
 	kills+=1
-	# Preserve every stamp on the original sheet. Calm only its display layer.
-	if paint.enabled:paint.self_modulate.a=lerpf(.54,.19,smoothstep(24,260,kills)) if view_motion else .51
 	if not exit_open:
 		if kills%4==0: coins+=1
 	if echo_cd<=0:
@@ -543,7 +542,7 @@ func _settle_heading(dt:float):
 
 func _status(dt:float):
 	_settle_heading(dt)
-	while not wet.is_empty() and elapsed-wet.front()[3]>WET_SECONDS:wet.pop_front()
+	while not wet.is_empty() and elapsed-wet.front()[3]>=WET_SECONDS:wet.pop_front()
 	feedback.step(dt)
 	picked_time=maxf(0,picked_time-dt)
 	loop_time-=dt
@@ -873,14 +872,7 @@ func _surprise(flip:=false):
 	draw_set_transform(Vector2.ZERO)
 
 func _wet_ink():
-	for drop in wet:
-		var age=elapsed-drop[3]
-		var spread=smoothstep(0,.2,age)
-		var settle=1-smoothstep(.2,.3,age)
-		var strength=.69*(1-smoothstep(.3,.8+.1*(drop[4]%5),age))
-		if strength<.015:continue
-		var radius=drop[2]*(.8+spread*(.76+.42*settle))
-		splat(drop[0],radius,Color(drop[1],strength),drop[4])
+	paint.draw_fresh(self,wet,flakes,elapsed)
 
 func _clock(at:Vector2,radius:float,left:float,hue:Color):
 	if left>END_CUE or left<=0:return
@@ -1049,7 +1041,7 @@ func _draw():
 			if webbed:Web.shade(self,p,radius,d)
 			continue
 		elif d.kind==3: line(p,p-d.v.normalized()*16,Color(c,.48),3)
-		if kills:disk(p,radius+.8,Color(1,1,1,.86))
+		if kills:disk(p,radius+1.16,PAPER)
 		disk(p,radius,c)
 		if webbed:Web.shade(self,p,radius,d)
 		if d.has("rhythm") and emitter.Rhythm.warning(d.rhythm,d.age+d.phase):
@@ -1057,8 +1049,6 @@ func _draw():
 		if d.kind==2 or d.kind==5: disk(p,radius*.42,PAPER)
 		if d.kind==4: line(p-Vector2(3,0),p+Vector2(3,0),PAPER,2)
 	emitter.draw(self)
-	for flake in flakes:
-		disk(flake.p,2.7*flake.life/.35,flake.c)
 	if picked_time>0 and not done:
 		Badge.bubble(self)
 		if graze_age<.36:_surprise(true)

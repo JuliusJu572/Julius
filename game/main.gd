@@ -1,6 +1,7 @@
 extends "res://game/art.gd"
 ## Screen transitions always end the current pointer gesture. Gameplay is ticked
 ## only in flight, including when the application loses and regains foreground.
+const LaunchTrace = preload("res://game/launch_trace.gd")
 const Arena = preload("res://game/arena.gd")
 const Layout = preload("res://game/layout.gd")
 const Patterns=preload("res://game/pattern_book.gd")
@@ -71,6 +72,7 @@ func _logo_points():
 		logo_curve.append(curve.sample_baked(curve.get_baked_length()*i/13.0,true))
 
 func _ready():
+	LaunchTrace.mark("home_enter")
 	prepare_art()
 	home_rng.randomize()
 	_next_face()
@@ -90,6 +92,12 @@ func _ready():
 	audio.music("menu")
 	_fit()
 	get_viewport().size_changed.connect(_fit)
+	if LaunchTrace.active:
+		LaunchTrace.mark("home_ready")
+		if DisplayServer.get_name()=="headless":
+			LaunchTrace.active=false
+		else:
+			RenderingServer.frame_post_draw.connect(LaunchTrace.finish,CONNECT_ONE_SHOT)
 	if preview: _capture_series.call_deferred()
 
 func _fit():
@@ -508,16 +516,8 @@ func _header(title:String,tag:String):
 	label(title,28,125,31,INK,-1,true)
 	line(Vector2(28,163),Vector2(372,163),INK,2)
 
-const LOGO = [
-	"00111 10001 10000 111 10001 01111",
-	"00010 10001 10000 010 10001 10000",
-	"00010 10001 10000 010 10001 10000",
-	"00010 10001 10000 010 10001 01110",
-	"00010 10001 10000 010 10001 00001",
-	"10010 10001 10000 010 10001 00001",
-	"01100 01110 11111 111 01110 11110"
-]
-const CONFETTI=[Color("ef2856"),Color("277be3"),Color("13b777"),Color("ffb708"),Color("935ee5"),Color("ff6d22"),Color("283963")]
+const Brand = preload("res://game/wordmark.gd")
+const CONFETTI = Brand.CONFETTI
 
 func _mode_logo(i:int,p:Vector2,held:bool):
 	var scale_factor=.91 if held else 1.0
@@ -570,10 +570,7 @@ func _home_ui():
 	hit(Rect2(128,cy-68,144,136),"face"+str(home_face))
 	plane(Vector2(200,330+sin(t*2)*3),20,-PI/2,selected)
 	hit(Rect2(115,263,170,101),"hangar")
-	for row in LOGO.size():
-		for j in LOGO[row].length():
-			if LOGO[row][j]!="1":continue
-			disk(Vector2(200+(j-16)*9.4,384+row*9.4),4.13,CONFETTI[(j*13+row*29+j*row*3)%7])
+	Brand.draw_on(self)
 	for i in 2:
 		var x=118+i*164
 		var key="endless" if i==0 else "map"

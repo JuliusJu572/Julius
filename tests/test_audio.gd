@@ -1,6 +1,18 @@
 extends SceneTree
 
 const Audio := preload("res://game/audio.gd")
+# Lock Arena.ITEMS ordering independently of the preloaded resources.
+const POWER_IDS := [
+	"splash", "ray", "arc", "orbit", "roller", "spark",
+	"ember", "lamp", "shadow", "frost", "thread", "seal",
+	"guard", "web", "spin", "lure", "gust", "unroll",
+	"sink", "chomp", "rewind", "copy", "magnet", "shell",
+	"foil", "mirror", "prism", "warp", "focus", "bounce",
+	"tide", "surge", "coins", "sensor", "fork", "fan",
+	"return", "pipette", "zip", "eraser", "bloom", "storm",
+	"bubbles", "shutter", "helix", "pin", "hinge", "comet",
+	"train", "snowball", "sandwich", "butterfly", "relay", "crown",
+]
 # Quarter-note count and BPM for each historical excerpt.
 const SCORE := {
 	"menu": [24, 76], "menu_satie1": [36, 81], "menu_satie3": [32, 83],
@@ -14,11 +26,17 @@ func _initialize() -> void:
 
 
 func _check() -> void:
+	# All first-frame sounds must be available before the mixer enters the tree.
+	assert(ResourceLoader.has_cached("res://audio/menu.wav"))
+	assert(Audio.POWER_SOUNDS.size() == 54)
+	for cue in POWER_IDS:
+		assert(ResourceLoader.has_cached("res://audio/%s.wav" % cue))
 	var mixer := Audio.new()
 	mixer.music("menu")
 	root.add_child(mixer)
 	await process_frame
 	assert(mixer._players.size() == 2)
+	assert(mixer._players[mixer._active].stream == Audio.FIRST_MENU)
 	assert(mixer._voices.size() == 12)
 	_check_playlists(mixer)
 	_check_toggles(mixer)
@@ -62,7 +80,7 @@ func _check() -> void:
 	await create_timer(.45).timeout
 	mixer.queue_free()
 	await process_frame
-	print("Audio: 9 loops, two slots, rotation, pause, mute, 54 power sounds, 12 general cues passed.")
+	print("Audio: startup cache, 9 loops, two slots, rotation, pause, mute, 54 power sounds, 12 general cues passed.")
 	quit()
 
 
@@ -145,12 +163,11 @@ func _check_toggles(mixer: Audio) -> void:
 
 
 func _check_powers(mixer: Audio) -> void:
-	assert(mixer._powers.size() == 54 and mixer._channels.size() == 4)
-	assert(mixer.POWER_SOUNDS.slice(48) == ["train", "snowball", "sandwich", "butterfly", "relay", "crown"])
+	assert(mixer.POWER_SOUNDS.size() == 54 and mixer._channels.size() == 4)
 	var samples := {}
-	for id in mixer._powers.size():
-		var key: String = mixer.POWER_SOUNDS[id]
-		var stream := mixer._powers[id]
+	for id in mixer.POWER_SOUNDS.size():
+		var key: String = POWER_IDS[id]
+		var stream := mixer.POWER_SOUNDS[id]
 		assert(stream.resource_path == "res://audio/%s.wav" % key)
 		assert(stream.loop_mode == AudioStreamWAV.LOOP_DISABLED)
 		assert(not stream.stereo and stream.mix_rate == 24000)
@@ -181,7 +198,7 @@ func _check_contact_cues(mixer: Audio) -> void:
 	assert(mixer.COOLDOWN_MS.shell_pop >= 316)
 	assert(mixer.LEVELS_DB.volley < mixer.LEVELS_DB.pop)
 	assert(mixer.LEVELS_DB.shell_pop > mixer.LEVELS_DB.guard)
-	assert(mixer.EFFECTS.shell_pop != mixer._powers[33])
+	assert(mixer.EFFECTS.shell_pop != mixer.POWER_SOUNDS[33])
 	for key in ["volley", "shell_pop", "graze"]:
 		var voice: AudioStreamPlayer = mixer._voices[key]
 		mixer.sfx(key)

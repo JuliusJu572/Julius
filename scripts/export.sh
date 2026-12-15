@@ -99,6 +99,19 @@ case "$target" in
         mkdir -p "$temp/ios"
         "$engine" --headless --path "$project" --export-debug iOS "$temp/ios/Julius.xcodeproj"
         test -s "$temp/ios/Julius.xcodeproj/project.pbxproj"
+        # Same app and signing settings, with a second Run action for playing
+        # on a phone without waiting for LLDB. Leave the debug scheme intact.
+        schemes="$temp/ios/Julius.xcodeproj/xcshareddata/xcschemes"
+        sed '/<LaunchAction/,/<\/LaunchAction>/ {
+            s/selectedDebuggerIdentifier[[:space:]]*=[[:space:]]*"[^"]*"/selectedDebuggerIdentifier=""/
+            s/selectedLauncherIdentifier[[:space:]]*=[[:space:]]*"[^"]*"/selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.PosixSpawn"/
+        }' "$schemes/Julius.xcscheme" > "$schemes/Julius Play.xcscheme"
+        grep -q 'Launcher.PosixSpawn' "$schemes/Julius Play.xcscheme" || die "Failed to prepare Julius Play"
+        # Never silently export an engine logo if the artwork goes missing.
+        for scale in 2 3; do
+            cmp "$project/game/launch/splash${scale}x.png" \
+                "$temp/ios/Julius/Images.xcassets/"SplashImage*.imageset/"splash@${scale}x.png"
+        done
         # The game uses none of these services. Omit empty engine placeholders.
         plist="$temp/ios/Julius/Julius-Info.plist"
         for key in NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription; do

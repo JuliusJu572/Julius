@@ -1,11 +1,8 @@
 extends Node
-## Scene playlists advance independently of all gameplay RNG. Only the current
-## loop and its fading predecessor hold music resources.
-const TRACKS := {
-	"menu": ["menu", "menu_satie1", "menu_satie3"],
-	"run": ["run", "run_prelude", "run_stride"],
-	"boss": ["boss", "boss_bach", "boss_prelude"],
-}
+## The main scene loader resolves the first menu loop and every short cue
+## in the background. Other loops load on demand in the two playback slots.
+const FIRST_MENU := preload("res://audio/menu.wav")
+const TRACKS = preload("res://game/playlist.gd").TRACKS
 const EFFECTS := {
 	"tap": preload("res://audio/tap.wav"),
 	"expire": preload("res://audio/tap.wav"),
@@ -22,16 +19,34 @@ const EFFECTS := {
 }
 # Arena.ITEMS order, one gesture per pickup. All 54 mono sounds together
 # occupy less space than one long stereo loop.
-const POWER_SOUNDS := [
-	"splash", "ray", "arc", "orbit", "roller", "spark",
-	"ember", "lamp", "shadow", "frost", "thread", "seal",
-	"guard", "web", "spin", "lure", "gust", "unroll",
-	"sink", "chomp", "rewind", "copy", "magnet", "shell",
-	"foil", "mirror", "prism", "warp", "focus", "bounce",
-	"tide", "surge", "coins", "sensor", "fork", "fan",
-	"return", "pipette", "zip", "eraser", "bloom", "storm",
-	"bubbles", "shutter", "helix", "pin", "hinge", "comet",
-	"train", "snowball", "sandwich", "butterfly", "relay", "crown",
+const POWER_SOUNDS: Array[AudioStreamWAV] = [
+	preload("res://audio/splash.wav"), preload("res://audio/ray.wav"),
+	preload("res://audio/arc.wav"), preload("res://audio/orbit.wav"),
+	preload("res://audio/roller.wav"), preload("res://audio/spark.wav"),
+	preload("res://audio/ember.wav"), preload("res://audio/lamp.wav"),
+	preload("res://audio/shadow.wav"), preload("res://audio/frost.wav"),
+	preload("res://audio/thread.wav"), preload("res://audio/seal.wav"),
+	preload("res://audio/guard.wav"), preload("res://audio/web.wav"),
+	preload("res://audio/spin.wav"), preload("res://audio/lure.wav"),
+	preload("res://audio/gust.wav"), preload("res://audio/unroll.wav"),
+	preload("res://audio/sink.wav"), preload("res://audio/chomp.wav"),
+	preload("res://audio/rewind.wav"), preload("res://audio/copy.wav"),
+	preload("res://audio/magnet.wav"), preload("res://audio/shell.wav"),
+	preload("res://audio/foil.wav"), preload("res://audio/mirror.wav"),
+	preload("res://audio/prism.wav"), preload("res://audio/warp.wav"),
+	preload("res://audio/focus.wav"), preload("res://audio/bounce.wav"),
+	preload("res://audio/tide.wav"), preload("res://audio/surge.wav"),
+	preload("res://audio/coins.wav"), preload("res://audio/sensor.wav"),
+	preload("res://audio/fork.wav"), preload("res://audio/fan.wav"),
+	preload("res://audio/return.wav"), preload("res://audio/pipette.wav"),
+	preload("res://audio/zip.wav"), preload("res://audio/eraser.wav"),
+	preload("res://audio/bloom.wav"), preload("res://audio/storm.wav"),
+	preload("res://audio/bubbles.wav"), preload("res://audio/shutter.wav"),
+	preload("res://audio/helix.wav"), preload("res://audio/pin.wav"),
+	preload("res://audio/hinge.wav"), preload("res://audio/comet.wav"),
+	preload("res://audio/train.wav"), preload("res://audio/snowball.wav"),
+	preload("res://audio/sandwich.wav"), preload("res://audio/butterfly.wav"),
+	preload("res://audio/relay.wav"), preload("res://audio/crown.wav"),
 ]
 const POWER_CHANNELS := 4
 const LEVELS_DB := {
@@ -62,7 +77,6 @@ var _index := {}
 var _previous_position := 0.0
 var _wraps := 0
 var _voices := {}
-var _powers: Array[AudioStreamWAV] = []
 var _channels: Array[AudioStreamPlayer] = []
 var _channel := 0
 var _next := {}
@@ -79,8 +93,6 @@ func _ready() -> void:
 		_voices[key] = voice
 	# A warning never changes the sound of a UI tap.
 	_voices.expire.pitch_scale = 1.36
-	for cue in POWER_SOUNDS:
-		_powers.append(load("res://audio/%s.wav" % cue) as AudioStreamWAV)
 	for i in POWER_CHANNELS:
 		_channels.append(_new_player(null))
 	_sync()
@@ -152,7 +164,7 @@ func _advance() -> void:
 	_active = 1 - _active
 	var player := _players[_active]
 	_retire(player)
-	var clip := load("res://audio/%s.wav" % list[idx]) as AudioStreamWAV
+	var clip: AudioStreamWAV = FIRST_MENU if list[idx] == "menu" else load("res://audio/%s.wav" % list[idx])
 	clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	clip.loop_begin = 0
 	clip.loop_end = roundi(clip.get_length() * clip.mix_rate)
@@ -197,14 +209,14 @@ func _follow_position(position: float, length: float) -> void:
 func power(id: int) -> void:
 	if not _sfx_on:
 		return
-	if id < 0 or id >= _powers.size():
+	if id < 0 or id >= POWER_SOUNDS.size() or _channels.is_empty():
 		sfx("pickup")
 		return
-	var event: String = POWER_SOUNDS[id]
+	var clip := POWER_SOUNDS[id]
+	var event := clip.resource_path.get_file().get_basename()
 	var now := Time.get_ticks_msec()
 	if now < int(_next.get(event, 0)):
 		return
-	var clip := _powers[id]
 	_next[event] = now + clampi(roundi(clip.get_length() * 540), 100, 240)
 	var player := _channels[_channel]
 	_channel = (_channel + 1) % POWER_CHANNELS
