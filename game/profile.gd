@@ -5,7 +5,7 @@ const Medals = preload("res://game/medals.gd")
 var path := "user://flight.json"
 var _using_backup := false
 var data = {
-	"medals":0, "room_stars":{},
+	"medals":0, "room_stars":{}, "album":[],
 	"best":0.0, "best_by":[0,0,0,0,0,0,0,0], "pilot":0, "unlocked":3, "coins":0,
 	"plays":0,"seconds":0.0,"kills":0,"chain":0,"recent":[],
 	"max_level":1,"cleared":0,"mastery":[0,0,0,0,0,0,0,0],

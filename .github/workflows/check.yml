@@ -47,7 +47,7 @@ jobs:
           curl -fsSL --retry 3 "$GODOT_RELEASE/Godot_v4.8-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
           echo "$TEMPLATES_SHA256  $RUNNER_TEMP/templates.tpz" | sha256sum -c -
           unzip -jq "$RUNNER_TEMP/templates.tpz" templates/android_debug.apk -d "$templates"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0"
           JAVA_HOME="$JAVA_HOME_17_X64" ./scripts/export.sh android
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'

@@ -25,3 +25,10 @@
 godot --headless --script tests/test_medals.gd
 godot --headless --script tests/test_profile.gd
 ```
+
+
+## 收藏设计
+
+![五组奖章的解锁和未解锁状态](badges.png)
+
+从首页右下角进入奖杯，左右滑动切换五组收藏。点一枚奖章可放大查看画面和达成条件。最后一枚解锁前保留锁孔。解锁记录只保存在本机。

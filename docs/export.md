@@ -20,7 +20,7 @@ godot --main-pack "$PWD/builds/Julius.pck"
 
 ## Android arm64
 
-安装 JDK 17 和带有 platform-tools 及 build-tools 36.1.0 的 Android SDK。可按 [Godot Android 指南](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html) 配置。将模板安装到编辑器默认路径，或将 `GODOT_EXPORT_TEMPLATES` 设为包含 `4.8.stable/android_debug.apk` 的目录。以下是 macOS 示例。
+安装 JDK 17 和带有 platform-tools、build-tools 36.1.0、platforms/android-36 和 cmdline-tools/latest 的 Android SDK。可按 [Godot Android 指南](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html) 配置。将模板安装到编辑器默认路径，或将 `GODOT_EXPORT_TEMPLATES` 设为包含 `4.8.stable/android_debug.apk` 的目录。以下是 macOS 示例。
 
 ```sh
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
@@ -45,3 +45,7 @@ IOS_BUILD=1 ./scripts/export.sh ios
 打开 `builds/ios/Julius.xcodeproj`。脚本默认使用占位 Team ID `0000000000`，不会签名、上传或发布。可以在本机通过 `IOS_TEAM_ID` 环境变量传入自己的十位团队编号，替换只发生在临时项目副本中。重新导出前，旧工程会移动到 `builds/ios-previous.*/ios`。
 
 发布前需要配置自己的 Bundle ID 和开发者团队，检查签名、隐私信息、图标与应用元数据，在真机上完成触控、性能及音频测试，再用正式配置归档并通过 App Store Connect 送审。相关步骤参见 [Godot iOS 指南](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)。
+
+## iOS 验收范围
+
+本项目使用通用 iOS 设备目标编译。实测官方 Godot 4.8 导出模板的模拟器库存在架构差异，libgodot 提供 x86_64，AccessKit 提供 arm64。当前模拟器构建链接失败，设备目标 arm64 编译不受此问题影响。

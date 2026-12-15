@@ -1,59 +1,83 @@
 extends SceneTree
-## Record a short, deterministic gameplay sampler using the actual arenas.
-## Run from the project with --write-movie builds/demo.avi --fixed-fps 30.
+## Film a real run without touching any player files. The edit skips the middle
+## of the flight, but all input and collisions still run at the physics rate.
+const Pilot=preload("res://scripts/pilot.gd")
+var pilot=Pilot.new()
 var game
 var frame=0
+var tick=0
+var finger=Pilot.HOME
+var finish=-1
+var sound=true
 
 func _initialize():
 	seed(570)
 	game=preload("res://main.tscn").instantiate()
 	game.profile.volatile_mode=true
 	root.add_child.call_deferred(game)
+	sound=DisplayServer.get_name()!="headless"
+
+func fly():
+	var a=game.arena
+	if a.done:return
+	if tick%Pilot.REACTION==0:pilot.wish=pilot._choose(a)
+	pilot.velocity=pilot.velocity.move_toward(pilot.wish,Pilot.ACCELERATION*Pilot.STEP)
+	var delta=pilot.velocity*Pilot.STEP
+	if not Rect2(0,0,400,620).has_point(finger+delta):
+		a.end_drag()
+		finger=Pilot.HOME
+		a.begin_drag(finger)
+	finger+=delta
+	a.drag_to(finger,delta)
+	var boss_before=a.boss!=null
+	a.step(Pilot.STEP)
+	tick+=1
+	if a.done:
+		finish=frame
+		print("Flight lasted %.2f s; %d dots and %d visitors."%[a.elapsed,a.kills,a.director.visits])
+	elif boss_before!=(a.boss!=null):game.audio.music("boss" if a.boss else "run")
+
+func capture(name):
+	if not sound:return
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png("res://builds/"+name+".png")
 
 func _process(_dt):
+	if not is_instance_valid(game): return true
 	if not game.is_node_ready():return false
 	if frame==0:
-		game.profile.volatile_mode=true
 		game.preview=true
-		if DisplayServer.get_name()!="headless": game.audio.configure(true,true)
-		game.audio.music("menu")
-		game.selected=0
-		game.data.motion=true
-		game.data.relative=true
-		game.data.sensitivity=1.0
+		game.audio.configure(sound,sound)
 		game.data.vibrate=false
-	if frame==50:begin(0,227)
-	if frame==238:begin(15,55)
-	if frame==342:begin(0,255,26)
-	if frame==442:begin(0,912,29)
-	if frame==505:begin(5,155)
-	if frame>=50 and frame<605:
-		var a=game.arena
-		for i in 2:
-			var t=a.elapsed
-			var p=a.player
-			if frame<238:
-				if t<1.55:p=Vector2(200,388).lerp(Vector2(255,268),t/1.55)
-				else:p=Vector2(191+93*cos((t-1.55)*1.7),295+100*sin((t-1.55)*2.6))
-			elif frame<342:
-				p=Vector2(200+124*sin(t*1.45),430+79*sin(t*2.7))
-			elif frame<442:
-				p=Vector2(200+117*sin(t*2),290+123*cos(t*1.8))
-			elif frame<505:
-				p=Vector2(200+102*sin(t*2.1),401+98*sin(t*2.7))
-			else:
-				p=Vector2(200+138*sin(t*1.64),410+76*sin(t*2.9))
-			a.drag_to(p,p-a.player)
-			a.step(1.0/60.0)
-			if a.done:
-				print("Collision at ",frame)
-				return true
-	if frame==605:game.home()
-	if frame==607:game.audio.configure(false,false)
+	if frame==48:
+		game.play(0,{"seed":127})
+		game.change("play")
+		game.arena.begin_drag(finger)
+	if frame==249:
+		game.audio.configure(sound,false)
+		while tick<60*70 and finish<0:fly()
+		game.audio.configure(sound,sound)
+	if frame>=48 and finish<0:
+		fly()
+		fly()
+	if frame==251:capture("late")
+	if frame==479:capture("visitor")
+	if finish>=0:
+		var dt=frame-finish
+		if dt==21:capture("recap")
+		if dt==48:game.act("album")
+		if dt==71:capture("paper")
+		if dt==118:
+			game.home()
+			game.act("book")
+		if dt==131:capture("awards")
+		if dt==170:game.act("award1")
+		if dt==218:game.home()
+		if dt==236:
+			game.audio.configure(false,false)
+			game.audio.music("off")
+		if dt==266:
+			game.queue_free()
+		if dt==270:return true
 	frame+=1
-	return frame>636
-
-func begin(at:int,run_seed:int,item:=-1):
-	game.play(at,{"seed":run_seed,"practice_item":item})
-	game.change("play")
-	game.arena.begin_drag(Vector2.ZERO)
+	return frame>1400

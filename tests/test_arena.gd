@@ -192,7 +192,7 @@ func _test_endless() -> void:
 		arena.step(1.0 / 15)
 	_check(absf(arena.elapsed - 310.0) < TICK, "continuous real-time play")
 	_check(arena.record and not arena.done and not arena.exit_open, "endless high score")
-	_check(arena.dots.size() <= 155 and arena.stains.size() <= 125, "bounded persistence")
+	_check(arena.dots.size() <= 155 and arena.director.visits>=3 and arena.director.victories>0, "bounded persistence")
 	arena.free()
 
 

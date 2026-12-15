@@ -137,3 +137,47 @@ func splat(p:Vector2,r:float,col:Color,seed_value:int):
 	for i in 4:
 		var dir=Vector2.from_angle(4*i+seed_value)
 		disk(p+dir*r*(1.46+i*.15),r*(.22-.031*i),col)
+
+func mark(kind:String,p:Vector2,sc:=1.0,c:=INK):
+	draw_set_transform(p,0,Vector2.ONE*sc)
+	var o=Vector2.ZERO
+	match kind:
+		"trophy":
+			for k in [-1,1]:
+				ring(Vector2(9*k,-5),5,c,2.4)
+			line(o,Vector2(0,9),c,3)
+			box(Rect2(-7,9,14,3),c,1)
+			poly([Vector2(-10,-12),Vector2(10,-12),Vector2(8,0),Vector2(3,5),Vector2(-3,5),Vector2(-8,0)],c)
+			sparkle(Vector2(0,-5),5,PAPER)
+		"music":
+			line(Vector2(-5,5),Vector2(-5,-8),c,2.3)
+			line(Vector2(8,3),Vector2(8,-10),c,2.3)
+			line(Vector2(-6,-7),Vector2(9,-10),c,4)
+			disk(Vector2(-8,6),4.1,c)
+			disk(Vector2(5,4),4.1,c)
+		"sound":
+			poly([Vector2(-11,-4),Vector2(-6,-4),Vector2(0,-10),Vector2(0,10),Vector2(-6,4),Vector2(-11,4)],c)
+			for r in [6,11]:draw_arc(Vector2(-1,0),r,-.85,.85,14,c,2.2,true)
+		"vibrate":
+			box(Rect2(-5,-10,10,20),Color.TRANSPARENT,2,2,c)
+			disk(Vector2(0,6),1,c)
+			for k in [-1,1]:
+				path([Vector2(k*9,-6),Vector2(k*11,-2),Vector2(k*9,2),Vector2(k*11,6)],c,1.8)
+		"motion":
+			sparkle(Vector2(-3,2),11,c)
+			sparkle(Vector2(7,-7),5,c)
+			sparkle(Vector2(8,8),3,c)
+		"touch":
+			ring(Vector2(-4,-5),6,c,1.8)
+			line(Vector2(-4,-5),Vector2(2,7),c,4.1)
+			poly([Vector2(-9,1),Vector2(-1,4),Vector2(6,-2),Vector2(11,6),Vector2(2,11)],c)
+		"picture":
+			box(Rect2(-12,-10,24,20),Color.TRANSPARENT,4,2,c)
+			disk(Vector2(5,-4),2.5,c)
+			poly([Vector2(-10,7),Vector2(-3,-4),Vector2(3,3),Vector2(6,0),Vector2(10,7)],c)
+		"footprint":
+			disk(Vector2(-4,-3),7,c)
+			disk(Vector2(-8,6),2.5,c)
+			disk(Vector2(5,4),4,c)
+			disk(Vector2(8,-7),1.9,c)
+	draw_set_transform(Vector2.ZERO)

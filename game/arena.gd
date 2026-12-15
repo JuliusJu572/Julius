@@ -5,6 +5,10 @@ signal finished(won:bool)
 signal sound(name:String)
 signal found(id:int)
 
+const Balance=preload("res://game/balance.gd")
+const Endless=preload("res://game/endless.gd")
+var director=Endless.new()
+var boss_id=0
 const Tricks = preload("res://game/tricks.gd")
 var tricks=Tricks.new()
 const COIN_ID = -1
@@ -21,6 +25,7 @@ const ITEMS = [
 ]
 const COLORS = [RED,SKY,SUN,MINT,VIOLET,PINK,Color("00b3e6"),Color("ff8728"),Color("bc285e"),Color("72ca37")]
 var level:int
+var pressure=1.0
 var pilot:int
 var run_seed:int
 var stage:Dictionary
@@ -54,7 +59,7 @@ var boss
 var dots = []
 var blasts = []
 var flakes = []
-var stains = []
+var paint=preload("res://game/paint.gd").new()
 var items = []
 var pools = []
 var shots = []
@@ -89,11 +94,16 @@ var view_motion = true
 
 func setup(at:int, id:int, snapshot:Dictionary, prefs:Dictionary):
 	prepare_art()
+	z_index=2
+	paint.z_index=-1
+	add_child(paint)
 	level=at
+	pressure=Balance.factor(level)
 	pilot=id
 	stage=Stages.info(level)
 	run_seed=int(snapshot.get("seed",randi()))
 	rng.seed=run_seed+stage.seed
+	director.setup(run_seed)
 	# Fixed plane traits only. Julius is the neutral baseline.
 	match pilot:
 		1:
@@ -113,12 +123,7 @@ func setup(at:int, id:int, snapshot:Dictionary, prefs:Dictionary):
 	sensitivity=prefs.sensitivity
 	offset=prefs.offset
 	wave_cd=stage.period
-	if stage.boss:
-		boss=Boss.new()
-		boss.reduced_motion=not view_motion
-		add_child(boss)
-		boss.orb.connect(_boss_orb)
-		boss.setup(level/5,48.0+level*.23)
+	if stage.boss:start_boss(level/5,48.0+level*.23)
 	# First set of dots telegraphs the goal while the arena waits for a drag.
 	for i in (3 if stage.boss else 7):
 		var p = Vector2(22+rng.randf()*356,30+rng.randf()*540)
@@ -190,15 +195,40 @@ func announce(s:String,seconds:=1.5):
 	message=s
 	message_t=seconds
 
+func start_boss(idx:int,hp:float):
+	boss_id=idx
+	boss=Boss.new()
+	boss.reduced_motion=not view_motion
+	add_child(boss)
+	boss.orb.connect(_boss_orb)
+	boss.setup(idx,hp)
+
+func dismiss_visitor(won:bool):
+	var center=boss.position
+	boss.queue_free()
+	boss=null
+	boss_id=0
+	shots.clear()
+	director.end_visit(elapsed,won)
+	wave_cd=5.5
+	spawn_cd=.85
+	if won:
+		coins+=10
+		burst(center,136,SUN)
+		announce("击退首领   +10",1.6)
+		sound.emit("clear")
+	else:
+		announce("首领离开",1.25)
+
 func _boss_orb(p:Vector2,v:Vector2,kind:int):
 	if exit_open or done or dots.size()>=155:return
 	add_dot(p,v,kind,5.6,7.8)
 	var d=dots.back()
-	match level/5:
+	match boss_id:
 		3,16:
 			d.col=Color("28affb")
 			d.kind=6
-			d.v.y-=64 if level==15 else 0
+			d.v.y-=64 if boss_id==3 else 0
 		2:
 			d.col=Color("779fe9")
 			d.kind=7
@@ -310,8 +340,7 @@ func beam(a:Vector2,b:Vector2,r:float):
 func destroy(i:int):
 	var d = dots[i]
 	dots.remove_at(i)
-	stains.append([d.p,d.r,d.col,elapsed])
-	if stains.size()>125: stains.pop_front()
+	paint.stain(d.p,d.r,d.col,kills+level*17)
 	if flakes.size()<130:
 		for k in (4 if view_motion else 1):
 			flakes.append({"p":d.p,"v":Vector2.from_angle(randf()*TAU)*randf_range(55,170),"c":d.col,"life":.35})
@@ -437,7 +466,7 @@ func _move_dots(dt:float):
 					t*=.18
 					break
 		if d.kind==4 and fmod(d.age,2.5)<.8: t*=.16
-		d.p+=d.v*t*(-1 if buffs.has(20) else 1)
+		d.p+=d.v*pressure*t*(-1 if buffs.has(20) else 1)
 		if _in_effect(d,t):
 			destroy(i)
 			continue
@@ -449,7 +478,7 @@ func _move_dots(dt:float):
 			destroy(i)
 
 func _advance_boss(dt:float):
-	boss.step(dt,player)
+	boss.step(dt*pressure,player)
 	shot_cd-=dt
 	if shot_cd<=0:
 		shots.append(player)
@@ -460,6 +489,9 @@ func _advance_boss(dt:float):
 			boss.hit(1.0)
 			shots.remove_at(i)
 	if boss.hp<=0:
+		if level==0:
+			dismiss_visitor(true)
+			return
 		for i in 9:
 			var pt=(boss.position+Vector2.from_angle(i*TAU/9)*64).clamp(Vector2(22,25),Vector2(378,590))
 			_spawn_item(COIN_ID,pt)
@@ -495,19 +527,21 @@ func step(dt:float):
 		strokes.clear()
 	if done:return
 	_status(dt)
+	if level==0 and practice_item<0:director.update(self,dt)
 	if not exit_open:
 		if level and not stage.boss and elapsed>=stage.time: open_gate()
-		spawn_cd-=dt
-		if spawn_cd<=0:
+		spawn_cd-=dt*pressure
+		if spawn_cd<=0 and not director.pending:
 			_spawn()
 			spawn_cd=(.65 if boss else maxf(.10,.51-density*.33-minf(elapsed*.002,.12)))
+		if director.breathe>0:spawn_cd=1.15
 		item_cd-=dt
 		if item_cd<=0:
 			var item=rng.randi_range(0,ITEMS.size()-1)
 			if boss and rng.randf()<.45: item=rng.randi_range(0,6)
 			_spawn_item(item if practice_item<0 else practice_item,Vector2(rng.randf_range(39,361),rng.randf_range(70,544)))
 			item_cd=rng.randf_range(3.1,5.0)
-		if not boss: _waves(dt)
+		if not boss and not director.pending: _waves(dt)
 	if buffs.has(22):
 		for item in items:
 			if item.p.distance_to(player)<160:item.p=item.p.move_toward(player,dt*230)
@@ -533,19 +567,12 @@ func _waves(dt:float):
 			formation.clear()
 	if wave_cd<=0:
 		wave_number+=1
-		var pat = Stages.pattern_for(stage,wave_number) if level else rng.randi_range(0,mini(16,1+int(elapsed/8)))
+		var pat = Stages.pattern_for(stage,wave_number) if level else director.next_pattern(elapsed,wave_number)
 		formation=Stages.wave(pat,wave_number,history.front() if history.size()>0 else player,density)
 		warning=.95
 		wave_cd=stage.period if level else maxf(3.7,10-density*4.8)
 
 func _draw():
-	# Ghosts, ink and telegraphs stay beneath all collidable dots.
-	for stain in stains:
-		var age = clampf(1.0-(elapsed-stain[3])/35.0,0,1)
-		if age<=0: continue
-		var c = Color(stain[2],age*.38)
-		var p = stain[0]
-		splat(p,stain[1]*1.57,c,int(p.x*3))
 	if level>0:
 		var edge = MINT if exit_open else RULE
 		for x in [0,252]:
@@ -625,6 +652,7 @@ func _draw():
 			poly([p+Vector2(-6.5,-.4),p+Vector2(6.5,-.4),p+Vector2(0,7)],c)
 			continue
 		elif d.kind==3: line(p,p-d.v.normalized()*16,Color(c,.48),3)
+		if kills>=65:disk(p,d.r+1.15,Color(1,1,1,.86))
 		disk(p,d.r,c)
 		if d.kind==2 or d.kind==5: disk(p,d.r*.42,PAPER)
 		if d.kind==4: line(p-Vector2(3,0),p+Vector2(3,0),PAPER,2)

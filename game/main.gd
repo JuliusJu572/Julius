@@ -3,6 +3,9 @@ extends "res://game/art.gd"
 ## only in flight, including when the application loses and regains foreground.
 const Arena = preload("res://game/arena.gd")
 const Stages = preload("res://game/stages.gd")
+const Badges=preload("res://game/badges.gd")
+var album=preload("res://game/album.gd").new()
+var return_scene=""
 const Medals = preload("res://game/medals.gd")
 const Icons = preload("res://game/icons.gd")
 const Boss = preload("res://game/boss.gd")
@@ -42,6 +45,7 @@ func _ready():
 	preview="--preview" in OS.get_cmdline_user_args()
 	profile.volatile_mode=profile.volatile_mode or preview or DisplayServer.get_name()=="headless"
 	profile.load_disk()
+	album.load_saved(data)
 	selected=data.pilot
 	add_child(audio)
 	audio.configure(data.music and not profile.volatile_mode,data.sound and not profile.volatile_mode)
@@ -130,7 +134,9 @@ func _effect(key):
 
 func _end(won:bool):
 	results={"won":won,"best":arena.level==0 and arena.elapsed>data.best}
-	if not practice:results.earned=profile.reward(arena,won)
+	if not practice:
+		album.record(arena,data,profile.volatile_mode)
+		results.earned=profile.reward(arena,won)
 	else:results.best=false
 	if won and arena.level%5==0: results.title=Boss.title(arena.level/5)
 	change("end")
@@ -152,6 +158,10 @@ func back():
 				from_pause=false
 				change("pause")
 			else:home()
+		"award":
+			detail=focus_medal/6
+			change("book")
+		"album":change(return_scene)
 		"home":pass
 		_:home()
 
@@ -166,7 +176,9 @@ func _physics_process(dt):
 	if scene!="play" or preview:return
 	var axis=Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	if axis.length()>0: arena.target=(arena.player+axis*9).clamp(Vector2(9,7),Vector2(391,610))
+	var fought=arena.boss!=null
 	arena.step(dt)
+	if scene=="play" and fought!=(arena.boss!=null):audio.music("boss" if arena.boss else "run")
 
 func _at(p:Vector2)->String:
 	for item in buttons:
@@ -215,6 +227,11 @@ func _input(e):
 			pressed=""
 			if scene=="hangar" and absf(p.x-down_point.x)>46 and down_point.y<475:
 				choose_pilot(selected+(1 if down_point.x>p.x else -1))
+			elif scene in ["album","award","book"] and absf(p.x-down_point.x)>52:
+				var forward=p.x<down_point.x
+				if scene=="award":act("newer" if forward else "older")
+				elif scene=="album":act("next_pic" if forward else "prev_pic")
+				elif (forward and detail<4) or (not forward and detail>0):act("more" if forward else "prev")
 			elif cmd!="" and cmd==_at(p) and down_point.distance_to(p)<28:
 				act(cmd)
 		elif scene=="play" and pressed=="":
@@ -247,13 +264,19 @@ func act(cmd:String):
 		"log":change("log")
 		"hangar":change("hangar")
 		"book":
-			panel=0
+			panel=2
 			detail=0
 			change("book")
 		"items","bosses","medals":
 			panel=["bosses","items","medals"].find(cmd)
 			detail=0
 			change("book")
+		"album":
+			return_scene=scene
+			album.flip(-album.index)
+			change("album")
+		"prev_pic","next_pic":album.flip(1 if cmd=="next_pic" else -1)
+		"older","newer":focus_medal=posmod(focus_medal+(1 if cmd=="newer" else -1),30)
 		"prev","more":
 			detail+=1 if cmd=="more" else -1
 			change("book")
@@ -293,7 +316,10 @@ func act(cmd:String):
 				arena.offset=data.offset
 			profile.save()
 		_:
-			if cmd=="laugh":
+			if cmd.begins_with("award"):
+				focus_medal=int(cmd.trim_prefix("award"))
+				change("award")
+			elif cmd=="laugh":
 				play(15,{"practice_boss":true})
 			elif cmd.begins_with("face"):
 				play(int(cmd.trim_prefix("face"))*5,{"practice_boss":true})
@@ -318,6 +344,8 @@ func _draw():
 		"settings":_settings_ui()
 		"log":_log_ui()
 		"book":_book_ui()
+		"album":_album_ui()
+		"award":_award_detail()
 	if notify_t>0:
 		box(Rect2(46,714,308,41),INK,21)
 		label(notify_text,200,734,13,PAPER)
@@ -386,7 +414,8 @@ func _home_ui():
 	round_btn(98,733,"log","log",PAPER,MUTED)
 	plane(Vector2(200,734),13,-.95,selected)
 	hit(Rect2(167,705,66,56),"hangar")
-	round_btn(302,733,"grid","book",PAPER,MUTED)
+	mark("trophy",Vector2(302,733),.92,Color("e49a06"))
+	hit(Rect2(274,704,56,56),"book")
 
 func _hangar():
 	_header("机库","%d   /   8"%(selected+1))
@@ -407,7 +436,12 @@ func _hangar():
 func _hud():
 	var a=arena
 	round_btn(37,51,"pause","pause")
-	if a.level==0:label(str(floori(a.elapsed)),200,51,27,INK)
+	if a.level==0:
+		label(str(floori(a.elapsed)),200,51,27,INK)
+		if a.boss:
+			box(Rect2(138,73,124,3),RULE,2)
+			box(Rect2(138,73,124*maxf(.01,a.boss.hp/a.boss.max_hp),3),RED,2)
+			label("%d s"%ceili(a.director.eta),286,73,11,MUTED)
 	elif a.boss:
 		label("%03d"%a.level,200,37,20,INK)
 		box(Rect2(135,61,130,4),RULE,2)
@@ -417,7 +451,7 @@ func _hud():
 	label(str(a.coins),374,51,16,INK,1)
 	if scene=="ready":
 		var msg="按住拖动" if a.elapsed==0 else "拖动继续"
-		if a.boss and a.elapsed==0:msg=Boss.hint(a.level/5)
+		if a.boss and a.elapsed==0:msg=Boss.hint(a.boss_id)
 		if practice:
 			if a.practice_item>=0:msg=Arena.ITEMS[a.practice_item][1]
 			msg="试飞   "+msg
@@ -440,6 +474,7 @@ func _result_ui():
 	if not practice and not pause:
 		var earned=results.get("earned",[])
 		if won: _stars(200,491,Medals.mask_for(data,a.level),9)
+		if a.level==0 and a.director.visits>0:label("击退首领   %d / %d"%[a.director.victories,a.director.visits],200,484,14,INK)
 		if not earned.is_empty():
 			label("达成   "+"  ·  ".join(earned),200,522,13,MUTED,0,false,338)
 	if pause:action_btn(553,"继续飞行","resume")
@@ -450,7 +485,13 @@ func _result_ui():
 	if pause:
 		round_btn(149,701,"home","home")
 		round_btn(251,701,"settings","settings")
-	else:round_btn(200,701,"grid" if won and a.level==255 else "home","book" if won and a.level==255 else "home")
+	elif not practice and a.kills>0 and not album.cards.is_empty():
+		round_btn(138,697,"home","home")
+		mark("picture",Vector2(263,697),1.0,SKY)
+		label("主页",138,733,12,MUTED)
+		label("本局画纸",263,733,12,SKY)
+		hit(Rect2(206,665,112,91),"album")
+	else:round_btn(200,701,"home","home")
 
 
 func _stars(x:float,y:float,mask:int,r:float):
@@ -496,7 +537,10 @@ func _settings_ui():
 	for i in 5:
 		var y=214+i*69
 		var key=["music","sound","vibrate","motion","relative"][i]
-		label(["音乐","音效","触感反馈","动态特效","操作方式"][i],33,y,17,INK,-1)
+		var hue=[SKY,RED,VIOLET,MINT,Color("e39b0b")][i]
+		disk(Vector2(51,y),18,Color(hue,.11))
+		mark(["music","sound","vibrate","motion","touch"][i],Vector2(51,y),.94,hue)
+		label(["音乐","音效","触感反馈","动态特效","操作方式"][i],84,y,16,INK,-1)
 		if i==4:
 			label("手速同步" if data.relative else "跟随手指",331,y,16,SKY,1)
 			glyph("next",Vector2(352,y),.8,SKY)
@@ -529,49 +573,128 @@ func _log_ui():
 		label(["飞行次数","总消除","最长连消","金币","首领","飞行分钟"][i],x,y,13,MUTED)
 		label(str([data.plays,data.kills,data.chain,data.coins,data.cleared/5,int(data.seconds/60)][i]),x,y+31,23,INK,0,true)
 
-	label("冒险收集    %d / 765    ★"%Medals.total(data),200,755,15,MUTED)
+	label("冒险   %d / 765    ★"%Medals.total(data),30,757,14,MUTED,-1)
+	if not album.cards.is_empty():
+		mark("picture",Vector2(271,757),.78,SKY)
+		label("飞行画册",331,757,14,SKY)
+		hit(Rect2(234,732,145,49),"album")
 
-func _book_ui():
+const SECTIONS=["续航","破局","冒险","身法","收藏"]
+const TONES=[SKY,RED,MINT,VIOLET,Color("c58400")]
+var focus_medal=-1
+
+func _pager(pages):
+	if detail>0:round_btn(56,616,"back","prev")
+	if detail+1<pages:round_btn(344,616,"next","more")
+	for i in pages:
+		var p=Vector2(200+(i-(pages-1)*.5)*17,616)
+		if i==detail:box(Rect2(p.x-6,p.y-3,12,6),INK,3)
+		else:disk(p,3,RULE)
+
+func _awards():
 	var medals=Medals.list_for(data)
 	var count=medals.filter(func(m):return m.earned).size()
-	_header(["首领图鉴","道具图鉴","成就"][panel],["已击败 %d / 51"%(data.cleared/5),"点按道具试飞","%d / 30"%count][panel])
-	var all=51 if panel==0 else Arena.ITEMS.size()
-	var step=12 if panel==0 else 6
-	var pages=ceili(float(all)/step)
+	var tone=TONES[detail]
+	round_btn(41,49,"back","back")
+	mark("trophy",Vector2(323,49),.77,Color("d49406"))
+	label("%d / 30"%count,380,49,15,INK,1)
+	label("奖杯收藏",25,108,29,INK,-1,true)
+	label("0%d   %s"%[detail+1,SECTIONS[detail]],370,110,15,tone,1)
+	for i in 30:
+		var col=TONES[i/6] if medals[i].earned else Color("eaebef")
+		box(Rect2(26+i*11.7,146,8.8,5),col,2)
+	for i in 6:
+		var id=detail*6+i
+		var medal=medals[id]
+		var x=81+119*(i%3)
+		var y=257+i/3*195
+		var key="award"+str(id)
+		Badges.draw(self,id,Vector2(x,y),43 if key==pressed else 49,medal.earned)
+		label(medal.name,x,y+73,15,INK,0,true,113)
+		if medal.earned:
+			glyph("tick",Vector2(x,y+101),.69,tone)
+		else:
+			mark_or_lock(x,y+101)
+		hit(Rect2(x-55,y-63,110,176),key)
+	_pager(5)
+
+func mark_or_lock(x,y):
+	glyph("lock",Vector2(x,y),.55,Color("b1b7c0"))
+
+func _award_detail():
+	var id=focus_medal
+	var m=Medals.list_for(data)[id]
+	var tone=TONES[id/6]
+	round_btn(41,50,"back","back")
+	label("第 %02d 枚  /  %s"%[id+1,SECTIONS[id/6]],367,50,14,MUTED,1)
+	for i in 14:
+		var v=Vector2.from_angle(i*TAU/14)
+		disk(Vector2(200,278)+v*(121+17*sin(i*1.2)),1.9+i%3,Color(tone,.33))
+	Badges.draw(self,id,Vector2(200,278),101,m.earned)
+	label(m.name,200,458,30,INK,0,true)
+	label(m.desc,200,511,16,MUTED,0,false,348)
+	if m.earned:glyph("tick",Vector2(164,591),.9,tone)
+	else:glyph("lock",Vector2(164,591),.88,MUTED)
+	label("已获得" if m.earned else "待解锁",219,591,16,tone if m.earned else MUTED)
+	round_btn(111,704,"back","older")
+	label("%02d / 30"%(id+1),200,704,16)
+	round_btn(289,704,"next","newer")
+
+func _book_ui():
 	if panel==2:
-		for i in 6:
-			var m=medals[detail*6+i]
-			var y=219+i*63
-			label("★",42,y,19,SUN if m.earned else RULE)
-			label(m.name,66,y,15,INK,-1,false,105)
-			label(m.desc,370,y,13,MUTED,1,false,198)
-			line(Vector2(28,y+31),Vector2(372,y+31),RULE,1)
-	elif panel==1:
-		for i in 6:
-			var y=219+i*63
-			var id=detail*6+i
-			hit(Rect2(26,y-30,348,60),"try"+str(id))
-			Icons.draw(self,id,Vector2(47,y),13)
-			glyph("next",Vector2(359,y),.58,MUTED)
-			label(Arena.ITEMS[id][0],80,y,16,INK,-1)
-			label(Arena.ITEMS[id][1],149,y,13,MUTED,-1,false,220)
-			line(Vector2(28,y+31),Vector2(372,y+31),RULE,1)
+		_awards()
 	else:
-		for i in mini(12,all-detail*step):
-			var id=detail*step+i+1
-			var x=68+i%4*88
-			var y=242+i/4*108
-			if id*5>data.cleared:glyph("lock",Vector2(x,y),1.15,MUTED)
-			else:hit(Rect2(x-40,y-39,80,87),"face"+str(id))
-			label(Boss.title(id) if id*5<=data.cleared else "%03d"%[id*5],x,y+39,13,MUTED)
-	if detail>0:round_btn(59,616,"back","prev")
-	label("%02d  /  %02d"%[detail+1,pages],200,616,17)
-	if detail+1<pages:round_btn(341,616,"next","more")
+		_header("首领图鉴" if panel==0 else "道具图鉴","已击败 %d / 51"%(data.cleared/5) if panel==0 else "点按道具试飞")
+		if panel==1:
+			for i in 6:
+				var y=215+i*63
+				var id=detail*6+i
+				hit(Rect2(26,y-30,348,60),"try"+str(id))
+				Icons.draw(self,id,Vector2(47,y),14)
+				glyph("next",Vector2(359,y),.58,MUTED)
+				label(Arena.ITEMS[id][0],80,y,16,INK,-1)
+				label(Arena.ITEMS[id][1],149,y,13,MUTED,-1,false,193)
+				line(Vector2(28,y+31),Vector2(372,y+31),RULE,1)
+		else:
+			for i in mini(12,51-detail*12):
+				var id=detail*12+i+1
+				var x=68+i%4*88
+				var y=242+i/4*108
+				if id*5>data.cleared:
+					disk(Vector2(x,y),23,Color("f4f5f8"))
+					glyph("lock",Vector2(x,y),.9,Color("b0b7c5"))
+				else:hit(Rect2(x-40,y-39,80,87),"face"+str(id))
+				label(Boss.title(id) if id*5<=data.cleared else "%03d"%[id*5],x,y+39,13,MUTED)
+		_pager(5)
 	for i in 3:
 		var x=87+113*i
-		if panel==i:box(Rect2(x-49,685,98,47),INK,23)
-		label(["首领","道具","成就"][i],x,708,16,PAPER if panel==i else MUTED)
-		hit(Rect2(x-55,682,110,53),["bosses","items","medals"][i])
+		var col=INK if panel==i else MUTED
+		if i==0:draw_texture_rect(Boss.Atlas.FACES[2][2],Rect2(x-13,674,26,26),false)
+		elif i==1:Icons.draw(self,29,Vector2(x,687),13)
+		else:mark("trophy",Vector2(x,687),.89,Color("e39505"))
+		label(["首领","道具","成就"][i],x,722,15,col)
+		if panel==i:box(Rect2(x-10,742,20,3),INK,2)
+		hit(Rect2(x-55,658,110,93),["bosses","items","medals"][i])
+
+
+func _album_ui():
+	if album.cards.is_empty():return
+	var card=album.cards[album.index]
+	round_btn(47,52,"back","back")
+	label("飞行画册",200,52,18,INK,0,true)
+	label("%d / %d"%[album.index+1,album.cards.size()],366,52,14,MUTED,1)
+	box(Rect2(37,100,326,557),Color("f3f4f7"),4)
+	box(Rect2(34,96,326,556),PAPER,3,1,RULE)
+	if album.image:draw_texture_rect(album.image,Rect2(38,100,318,493),false)
+	line(Vector2(50,592),Vector2(345,592),RULE,1)
+	plane(Vector2(66,620),11,-1,int(card.pilot))
+	label("JULIUS",88,620,17,INK,-1,true)
+	label(clock_text(card.time),340,609,17,INK,1,true)
+	label(("无尽" if card.level==0 else "第 %d 关"%card.level)+"  /  %d 点"%card.kills,340,633,12,MUTED,1)
+	if album.cards.size()>1:
+		round_btn(58,718,"back","prev_pic")
+		round_btn(342,718,"next","next_pic")
+	label("自动保留最近四张",200,718,14,MUTED)
 
 func _capture_series():
 	await _snap("home")
@@ -600,6 +723,8 @@ func _capture_series():
 	await _snap("items")
 	act("medals")
 	await _snap("medals")
+	act("award7")
+	await _snap("trophy")
 	home()
 	play(0,{"seed":227})
 	change("play")
@@ -609,6 +734,11 @@ func _capture_series():
 	arena.drag_to(Vector2.ZERO,Vector2(55,-120))
 	for i in 178:arena.step(1./60.)
 	await _snap("light")
+	arena.safe=0
+	arena._hurt()
+	await _snap("end")
+	act("album")
+	await _snap("album")
 	home()
 	act("settings")
 	await _snap("settings")
