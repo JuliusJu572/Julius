@@ -1,26 +1,6 @@
 extends RefCounted
 ## Additional paper tools. Arena owns the buff clock, ink, pickup rewards and contact.
 ## Each tool has one slot. Repeated pickups restart it without accumulating emitters.
-const ITEMS := [
-	["回旋镖", "朝机头飞出，再追着你回来"],
-	["滴管", "吸走最近彩点和全场同色点"],
-	["拉链", "沿拾取位置从下往上拉开通道"],
-	["橡皮", "用机头前的橡皮擦出一条路"],
-	["花种", "从最近的彩点开始，接力开五朵花"],
-	["雷云", "连续落雷，劈向离你最近的彩点"],
-	["泡泡", "三颗气泡向上飘，碰到彩点就爆开"],
-	["快照", "按下快门，清空取景框内的彩点"],
-	["双螺旋", "两条交织的彩带沿机头飞出"],
-	["图钉", "沿途钉下图钉，彩点靠近就爆开"],
-	["折尺", "拖动飞机，用连到纸心的折尺清场"],
-	["彗星", "三颗彗星依次砸向附近彩点"],
-	["纸火车", "小火车沿弯轨穿过拾取点"],
-	["滚雪球", "滚向最近的彩点，吃得越多滚得越大"],
-	["三明治", "两片面包从上下夹住彩点"],
-	["纸蝶", "两只纸蝶沿左右蝶翼划过彩点"],
-	["红绿灯", "红灯让追兵停下，绿灯放行"],
-	["纸皇冠", "擦弹赚一枚金币，震开身边的彩点"]
-]
 const DURATION := {39: 4.4, 41: 3.8, 45: 6.4, 46: 4.3, 52: 4.8, 53: 5.8}
 const F := preload("res://game/feedback.gd")
 const CENTER := Vector2(200, 310)
@@ -52,6 +32,9 @@ var spool := Vector2.ZERO
 var axis := Vector2.ZERO
 var pins: Array[Vector2] = []
 var previous := Vector2.ZERO
+var remainder := 0.0
+var ruler_tip := CENTER
+var sampled := 0
 var comets := 0
 var target := Vector2.ZERO
 var start := Vector2.ZERO
@@ -68,7 +51,6 @@ var garden := Vector2.ZERO
 var flight := -1.0
 var signal_time := 0.0
 var stopped := false
-var last_graze := 0
 var prize := 0.0
 var earned_at := Vector2.ZERO
 
@@ -86,16 +68,23 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 			return_time = .62
 		37:
 			drop = p
-			drop_age = .48
-			dye = F.PINK
-			if a.dots.is_empty(): return
-			var q: Vector2 = a.nearest(p)
+			drop_age = .68
+			sampled = 0
+			var closest := INF
 			for d in a.dots:
-				if d.p == q:
-					dye = d.col
-					break
+				if not _sample(d): continue
+				var distance := p.distance_squared_to(d.p)
+				if distance < closest:
+					closest = distance
+					dye = d.get("logical_color",d.col)
+			if is_inf(closest):
+				drop_age = 0.
+				return
 			for j in range(a.dots.size()-1, -1, -1):
-				if a.dots[j].col == dye: a.destroy(j)
+				var d = a.dots[j]
+				if _sample(d) and d.get("logical_color",d.col) == dye:
+					sampled += 1
+					a.destroy(j)
 		38:
 			zipper = Vector2(clampf(p.x, 12, 388), 620)
 			zipped = true
@@ -124,7 +113,9 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 			axis = Vector2.from_angle(a.angle)
 		45:
 			pins.assign([p])
-			previous = p
+			previous = a.player
+			remainder = 0.
+		46:ruler_tip = a.player
 		47:
 			comets = 3
 			_aim(a)
@@ -145,8 +136,61 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 		52:
 			signal_time = 0.0
 		53:
-			last_graze = a.grazes
 			prize = 0.0
+
+
+static func _sample(d:Dictionary)->bool:
+	return d.warm<=0 and d.ttl>0 and not d.has("source") and not d.get("exiting",false) \
+			and not d.get("unclearable",false) and Rect2(0,0,400,620).has_point(d.p)
+
+
+func break_path(a):
+	ruler_tip = a.player
+	previous = a.player
+	remainder = 0.
+	if return_time>0 and turn<=0:
+		# Do not bridge a portal with a damaging return stroke.
+		return_time = 0.
+
+
+# Resolve the same 4-unit samples that the aircraft contacts use. Residual
+# arclength belongs to the path, not the frame or input event that sent it.
+func stroke(a):
+	if a.buffs.has(45):
+		var delta:Vector2=a.player-previous
+		var length:=delta.length()
+		var along:=54.-remainder
+		while along<=length+.0001:
+			if pins.size() == 5:pins.pop_front()
+			pins.append(previous+delta.normalized()*along)
+			along+=54.
+		remainder=maxf(0.,length+54.-along)
+		previous=a.player
+	if a.buffs.has(46):
+		var half_width:float=6.*a.area_factor
+		for i in range(a.dots.size()-1,-1,-1):
+			var d=a.dots[i]
+			if _ruler_touches(d.p,ruler_tip,a.player,half_width+d.r):a.destroy(i)
+		if a.boss and hit_cd<=0 and _ruler_touches(a.boss.position,ruler_tip,a.player,half_width+a.boss.radius):
+			a.boss.hit(1.6)
+			hit_cd=.32
+		ruler_tip=a.player
+
+
+# The short arm sweeps a trapezoid (two triangles when crossing the axis).
+# The long arm stays on x=200. Include round caps at intermediate tip positions.
+static func _ruler_touches(p:Vector2,u:Vector2,v:Vector2,r:float)->bool:
+	var lo:=minf(CENTER.y,minf(u.y,v.y))
+	var hi:=maxf(CENTER.y,maxf(u.y,v.y))
+	if p.y<lo-r or p.y>hi+r or p.x<minf(CENTER.x,minf(u.x,v.x))-r or p.x>maxf(CENTER.x,maxf(u.x,v.x))+r:return false
+	if p.distance_squared_to(Vector2(CENTER.x,clampf(p.y,lo,hi)))<=r*r:return true
+	if u.y!=v.y:
+		var fraction:=(p.y-u.y)/(v.y-u.y)
+		if fraction>=0. and fraction<=1. and (p.x-CENTER.x)*(p.x-lerpf(u.x,v.x,fraction))<=0:return true
+	if p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,Vector2(CENTER.x,v.y),v))<=r*r:return true
+	if u==v:return false
+	if p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,Vector2(CENTER.x,u.y),u))<=r*r:return true
+	return p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,u,v))<=r*r
 
 
 # Collision and art share the same two endpoints. The arena calls erase_ahead
@@ -181,6 +225,18 @@ func _touch(a, p: Vector2, r: float) -> bool:
 		var size: float = d.r+r
 		if p.distance_squared_to(d.p) < size*size: return true
 	return false
+
+
+static func nearest(a,p:Vector2)->Vector2:
+	var best:=Vector2.INF
+	var distance:=INF
+	for d in a.dots:
+		if not _sample(d):continue
+		var r:=p.distance_squared_to(d.p)
+		if r<distance:
+			best=d.p
+			distance=r
+	return best
 
 
 func _aim(a) -> void:
@@ -225,12 +281,13 @@ func _lights(a, dt: float) -> void:
 	for d in a.dots:
 		if red:
 			if d.kind not in [1,5] or d.has("formation") or d.has("source") or d.has("volley"): continue
-			if d.has("halted") or d.warm>0: continue
+			if d.has("halted") or d.warm>0 or d.has("formation_id") or d.get("owner_boss_id",0): continue
 			d.halted = d.v
+			d.cruise = d.speed
 			d.speed = 0.0
 		elif d.has("halted"):
 			d.v = d.halted
-			d.speed = d.v.length()
+			d.speed = d.cruise
 			d.erase("halted")
 
 
@@ -262,11 +319,13 @@ func step(a, dt: float) -> void:
 		sprout -= dt
 		if sprout <= 0:
 			sprout += .21
-			var q: Vector2 = a.nearest(seed)
-			petals.append({"p":q, "age":0.0, "from":seed})
-			a.burst(q, 30, F.GREEN)
-			seed = q
-			blooms -= 1
+			var q: Vector2 = nearest(a,seed)
+			if q.is_finite():
+				petals.append({"p":q, "age":0.0, "from":seed})
+				a.burst(q, 30, F.GREEN)
+				seed = q
+				blooms -= 1
+			else: blooms=0
 	if a.buffs.has(41):
 		thunder -= dt
 		if thunder <= 0:
@@ -287,21 +346,14 @@ func step(a, dt: float) -> void:
 		for side in [-1.0, 1.0]:
 			_sweep(a, _helix(old, side), _helix(twist, side), 11)
 		if not Rect2(-50,-50,500,720).has_point(spool + axis*twist): twist = -1
+	if a.buffs.has(45) or a.buffs.has(46):stroke(a)
 	if a.buffs.has(45):
-		if previous.distance_to(a.player) >= 54:
-			if pins.size() == 5: pins.pop_front()
-			pins.append(a.player)
-			previous = a.player
 		for i in range(pins.size()-1, -1, -1):
 			if _touch(a, pins[i], 19):
 				a.burst(pins[i], 54, F.RED)
 				pins.remove_at(i)
 	elif not pins.is_empty():
 		pins.clear()
-	if a.buffs.has(46):
-		var corner := Vector2(CENTER.x, a.player.y)
-		_sweep(a, CENTER, corner, 6)
-		_sweep(a, corner, a.player, 6)
 	if comets > 0:
 		fall -= dt
 		if fall <= 0:
@@ -338,12 +390,12 @@ func step(a, dt: float) -> void:
 		if flight>=1: flight = -1
 	if a.buffs.has(52) or stopped: _lights(a,dt)
 	prize -= dt
-	if a.buffs.has(53) and a.grazes>last_graze:
-		last_graze = a.grazes
-		earned_at = a.player
-		prize = .45
-		a.coins += 1
-		a.burst(earned_at,52,F.AMBER)
+
+func crown(a, at:Vector2):
+	earned_at=at
+	prize=.45
+	a.coins+=1
+	a.burst(earned_at,52,F.AMBER)
 
 
 func draw(a) -> void:
@@ -357,12 +409,13 @@ func draw(a) -> void:
 		a.path(edge, F.AMBER, 4)
 		for s in [-1,1]: a.line(q+n*17*s, q+n*12*s+v*4.5, F.RED, 6)
 	if drop_age > 0:
-		var t := drop_age/.48
-		var q := drop + Vector2.UP * (47-30*t)
+		var t := minf(1.,drop_age/.52)
+		var q := (drop + Vector2.UP * (47-30*t)).clamp(Vector2(16,20),Vector2(351,602))
 		a.disk(q, 13, Color(Color.WHITE, t))
 		a.disk(q, 10, Color(dye, t))
 		a.poly([q+Vector2(-8,-5), q+Vector2(0,-17), q+Vector2(8,-5)], Color(dye, t))
 		a.disk(q+Vector2(-3,-3), 2.6, Color(Color.WHITE, t))
+		a.label("×"+str(sampled),q.x+28,q.y,14,Color(F.INK,t),0,true)
 	if zipped:
 		for side in [-1,1]:
 			var rail := zipper + Vector2(side*22, 53)
@@ -396,7 +449,12 @@ func draw(a) -> void:
 		a.path(path, Color(F.INK,c), 6)
 		a.path(path, Color(F.AMBER,c), 3.2)
 		a.sparkle(bolt, 17, Color(F.AMBER,c))
+		var cloud := Vector2(bolt.x,clampf(bolt.y-67,20,598))
+		for offset in [Vector2(-10,1),Vector2(0,-4),Vector2(11,1)]:
+			a.disk(cloud+offset,9,Color(F.INK,c))
+		a.poly([cloud+Vector2(-6,0),cloud+Vector2(7,-4),cloud+Vector2(-3,14)],Color(F.AMBER,c))
 	for b in bubbles:
+		a.draw_rect(Rect2(b.p+Vector2(-3,15),Vector2(6,6)),F.ICE)
 		a.disk(b.p, 16, Color(F.ICE, .11))
 		a.ring(b.p, 16, Color.WHITE, 4.8)
 		a.ring(b.p, 16, F.ICE, 2.6)
@@ -433,7 +491,7 @@ func draw(a) -> void:
 		for end in [CENTER, a.player]:
 			if end == corner: continue
 			var dir := corner.direction_to(end)
-			a.line(corner,end,Color.WHITE,11)
+			a.line(corner,end,Color(F.BLUE,.22),12*a.area_factor)
 			a.line(corner,end,F.BLUE,8)
 			for i in range(10, int(corner.distance_to(end)), 12):
 				var q := corner + dir*i
@@ -445,7 +503,8 @@ func draw(a) -> void:
 		var dir := start.direction_to(target)
 		var p := start.lerp(target, 1.0-fall/CLOCK)
 		var n := dir.orthogonal()*10
-		a.ring(target, 10+22*fall/CLOCK, F.RED, 1.6)
+		a.sparkle(target, 10+15*fall/CLOCK,F.AMBER)
+		a.sparkle(target, 5+6*fall/CLOCK,F.INK)
 		a.poly([p+n,p-n,p-dir*82], F.RED)
 		a.disk(p, 10, F.RED)
 		a.poly([p+n*.62,p-n*.62,p-dir*39], F.AMBER)
@@ -477,7 +536,7 @@ func draw(a) -> void:
 				var path := []
 				for j in range(ceilf(flight*62)): path.append(_wing(j/62.,side))
 				path.append(q)
-				a.path(path,Color(tint,.55),2.5)
+				a.path(path,Color(tint,.35),2.5)
 			var heading := (_wing(minf(1,flight+.01),side)-_wing(maxf(0,flight-.01),side)).angle()
 			var flap := .85+.15*cos(flight*48) if a.view_motion else 1.0
 			a.draw_set_transform(q,heading,Vector2(1,flap))
@@ -518,6 +577,7 @@ func _draw_train(a) -> void:
 		var heading := q.angle_to_point(_rail(q.x+6))
 		a.draw_set_transform(q,heading,Vector2(forward,1))
 		a.box(Rect2(-15,-9,30,17),F.BLUE if i==0 else F.ICE,4,1.5,F.INK)
+		a.poly([Vector2(-11,-5),Vector2(8,0),Vector2(-11,4),Vector2(-6,0)],Color.WHITE)
 		if i==0:
 			a.box(Rect2(-14,-17,15,15),F.BLUE,3,1.5,F.INK)
 			a.box(Rect2(-11,-14,9,8),Color.WHITE,2)

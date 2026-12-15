@@ -60,11 +60,27 @@ func activate(id:int,p:Vector2,heading:float):
 			var axis=(Vector2(200,310)-p).normalized()
 			if axis.length()<.5:axis=Vector2.UP
 			portals=[p,(p+axis*230).clamp(Vector2(30,30),Vector2(370,590))]
-		28:anchor=p
+		28:
+			anchor=p
+			outline=220.
 		29:
 			star=p
 			star_velocity=Vector2(270,-334).rotated(heading)
 			if absf(star_velocity.x)<100 or absf(star_velocity.y)<100: star_velocity=Vector2(270,-334)
+
+func aim_star(a):
+	var target:Vector2=a.extra.nearest(a,star)
+	if target.is_finite() and target!=star:
+		star_velocity=star.direction_to(target)*star_velocity.length()
+
+
+func close_ring(a):
+	a.blasts.append({"p":anchor,"r":40.,"t":0.,"col":a.PINK})
+	for i in range(a.dots.size()-1,-1,-1):
+		var d=a.dots[i]
+		if a.tools.draft.active(d) and anchor.distance_squared_to(d.p)<=40*40:
+			a.destroy(i)
+
 
 func opposite(p:Vector2)->Vector2:
 	return Vector2(400-p.x,p.y)
@@ -116,7 +132,7 @@ func step(a,dt:float):
 			add_segment(a.player,v,5,[a.RED,a.SKY,a.MINT][k])
 	if a.buffs.has(27) and not a.buffs.has(24):warp(a)
 	if a.buffs.has(28):
-		outline=a.buffs[28]*100
+		outline=220.*a.buffs[28]/a.durations.get(28,2.2)
 	if a.buffs.has(29):
 		star+=star_velocity*dt
 		if star.x<14 or star.x>386: star_velocity.x*=-1
@@ -132,8 +148,7 @@ func warp(a)->bool:
 	if not armed or cd>0:return false
 	for i in 2:
 		if a.player.distance_to(portals[i])<22:
-			a.player=portals[1-i]
-			a.target=a.player
+			a._relocate(portals[1-i])
 			a.safe=maxf(a.safe,.4)
 			a.burst(a.player,54,a.VIOLET)
 			a.sound.emit("warp")
@@ -166,7 +181,14 @@ func clears(a,p:Vector2,r:float)->bool:
 	return false
 
 func draw(a):
-	if a.buffs.has(25):a.plane(opposite(a.player),a.AIRFRAME,PI-a.display_angle,4)
+	if a.buffs.has(25):
+		var q:=opposite(a.player)
+		a.draw_set_transform(q,PI-a.display_angle)
+		a.path([Vector2(-9,-8),Vector2(13,0),Vector2(-9,8),Vector2(-4,0),Vector2(-9,-8)],a.VIOLET,2.3)
+		a.line(Vector2(-4,0),Vector2(13,0),a.VIOLET,1.4)
+		a.draw_set_transform(Vector2.ZERO)
+		for y in range(14,620,29):
+			a.line(Vector2(200,y),Vector2(200,y+7),Color(a.VIOLET,.41),1.5)
 	if a.buffs.has(27):_draw_gates(a)
 	if a.buffs.has(24):_draw_post(a)
 	for row in rounds:
@@ -174,7 +196,14 @@ func draw(a):
 		for j in 3:
 			a.draw_rect(Rect2(-6.8,j*11-15.3,13.6,8.6),Color("ffcf09") if j!=1 else GOLD)
 	a.draw_set_transform(Vector2.ZERO)
-	if a.buffs.has(28) and outline>0:a.ring(anchor,outline,a.PINK,4)
+	if a.buffs.has(28) and outline>0:
+		a.ring(anchor,outline,Color(a.PINK,.21),16)
+		a.ring(anchor,outline,a.PINK,3)
+		var size:=12 if a.buffs[28]<.4 else 7
+		for i in 4:
+			var v:=Vector2.from_angle(i*PI/2)
+			a.line(anchor+v*5,anchor+v*(size+5),a.PINK,2.4)
+		if a.buffs[28]<.4:a.ring(anchor,40,Color(a.PINK,.54),1.4)
 	if a.buffs.has(29):
 		var pts=[]
 		for i in 10:pts.append(star+Vector2.from_angle(spin_time*6+TAU*i/10)*(8 if i%2 else 18))
@@ -226,13 +255,16 @@ func _draw_gates(a):
 	var start:Vector2=portals[0]+dir*34
 	var length=portals[0].distance_to(portals[1])-68
 	for j in 6:
-		var f=fmod(spin_time*.75+j/6.0,1)
+		var f=fmod((spin_time*.75 if a.view_motion else 0.)+j/6.0,1)
 		a.disk(start+dir*length*f,1.8,Color(a.VIOLET.lerp(a.SKY,f),.55))
 	for i in 2:
 		var color=a.VIOLET if i==0 else a.SKY
 		var p=portals[i]
 		a.disk(p,23,Color(color,.11))
 		a.ring(p,22,color,2.6)
+		var marker:Vector2=p+Vector2(0,-31 if p.y>55 else 31)
+		a.disk(marker,8.5,color)
+		a.label("1",marker.x,marker.y,12,Color.WHITE,0,true)
 		if portal_flash>0:a.ring(p,22+(1-portal_flash/.32)*23,Color(color,portal_flash*2.4),2)
 		for j in 2:
 			var ang=spin_time*3+PI*j

@@ -28,6 +28,10 @@ static func can_apply(options: PackedStringArray) -> bool:
 
 func _initialize() -> void:
 	var options := OS.get_cmdline_user_args()
+	if preload("res://game/rules.gd").ROOMS and ("--apply" in options or "--calibrate" in options):
+		printerr("Legacy survival targets disabled for mission timelines. Run scripts/mission_trials.gd instead.")
+		quit(2)
+		return
 	if "--apply" in options:
 		if not can_apply(options):
 			printerr("--apply requires exactly --calibrate --all --apply.")

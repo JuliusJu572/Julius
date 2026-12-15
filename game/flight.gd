@@ -18,11 +18,12 @@ func reset():
 
 
 func advance(a):
+	var epoch:int=a.motion_epoch
 	if not a.relative:
 		reset()
 		for dest in a.strokes.duplicate():
 			a._stroke_to(dest)
-			if a.done or a.warped: break
+			if a.done or epoch!=a.motion_epoch:return
 		a.strokes.clear()
 		if not a.done and not a.warped and a.target != a.player: a._stroke_to(a.target)
 		return
@@ -44,7 +45,7 @@ func advance(a):
 		var whole := distance <= budget + .001 or next == 0
 		var dest: Vector2 = path.pop_front() if whole else a.player.move_toward(path[0], budget)
 		a._stroke_to(dest)
-		if a.done or a.warped or a.target == a.player and not path.is_empty() and path.back() != a.target:
+		if a.done or epoch!=a.motion_epoch or a.target == a.player and not path.is_empty() and path.back() != a.target:
 			reset()
 			break
 		if not whole: break

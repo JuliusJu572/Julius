@@ -78,7 +78,7 @@ func run():
 		a.drag_to(Vector2.ZERO,Vector2(30,0))
 		a.end_drag()
 		for i in 6:a.step(Step)
-		check(is_equal_approx(a.elapsed,.075 if motion else .10),"bounded impact pause")
+		check(is_equal_approx(a.elapsed,.075),"bounded impact pause")
 		check(a.player.is_equal_approx(Vector2(242,388)) and a.position==Vector2.ZERO,"retain movement and recenter")
 		a.add_dot(a.player+Vector2.UP*25,Vector2.ZERO,0,5.8)
 		for i in 10:a.step(Step)
@@ -88,8 +88,8 @@ func run():
 		a.free()
 	for room in range(1,256):
 		var stage=Arena.Stages.info(room)
-		check(stage.time==mini(60,20+room/2),"room clock")
-		check(Medals.target(room)<=floori(stage.time/Tempo.item_period(room)),"reachable collection")
+		check(stage.time==(mini(60,20+room/2) if stage.boss else stage.plan.duration),"room clock")
+		check(Medals.target(room)==(2 if stage.boss else stage.plan.slots.size()-1),"reachable collection")
 		if room%5==0:check(Tempo.BOSS_PERIOD[room/5-1]>=1.5,"encounter supply")
 	a=fresh(5)
 	a.safe=99

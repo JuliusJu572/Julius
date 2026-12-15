@@ -3,6 +3,8 @@ extends SceneTree
 ## With a real renderer add -- --sheet=/tmp/tools.png for a 6 × 3 gameplay proof.
 const Arena := preload("res://game/arena.gd")
 const Extra := preload("res://game/new_powers.gd")
+const Drafting := preload("res://game/drafting.gd")
+const Routes := preload("res://game/routes.gd")
 const Profile := preload("res://game/profile.gd")
 const DT := 1.0 / 60.0
 const ORIGIN := Vector2(200,388)
@@ -237,13 +239,14 @@ func paper_toys() -> void:
 
 func pools() -> void:
 	var a := fresh()
-	for level in [0,6]:
-		a.level = level
-		var seen := {}
-		for i in 2400: seen[Arena.Tempo.choose_power(a)]=true
-		for id in range(48,54): check(seen.has(id),"power %d obtainable in mode %d"%[id,level])
-	for id in range(48,54):
+	var seen := {}
+	for i in 3600: seen[Arena.Tempo.choose_power(a)]=true
+	for id in range(48,60):
+		check(seen.has(id),"power %d obtainable in endless"%id)
 		check((id in Arena.Tempo.BOSS_POOL)==(id<52),"boss pool %d"%id)
+	for id in range(54,60):
+		var room: Dictionary = Routes.ROOMS[Routes.TOOLS[id].first]
+		check(room.forced.has(id),"introduced in the intended room %d"%id)
 	var data: Dictionary = Profile.new().data
 	var medals := Profile.Medals
 	data.items=(1<<48)-1
@@ -255,23 +258,53 @@ func pools() -> void:
 	data.medals=0
 	data.items=(1<<54)-1
 	medals.normalise(data)
-	check((int(data.medals)&(1<<25))!=0,"complete 54-item catalog")
+	check((int(data.medals)&(1<<25))==0,"new catalog requires all 60")
+	data.items=(1<<60)-1
+	medals.normalise(data)
+	check((int(data.medals)&(1<<25))!=0,"complete 60-item catalog")
 	a.free()
+	var path := "user://catalog_test_%d_%d.json" % [OS.get_process_id(),Time.get_ticks_usec()]
+	var legacy := Profile.new()
+	legacy.path = path
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify({"items":str((1<<54)-1),"medals":0}))
+	file.close()
+	legacy.load_disk()
+	check(legacy.data.catalog_version==60 and (legacy.data.medals & (1<<25))!=0,"legacy 54 credit on load")
+	legacy.data.items |= (1<<59)
+	legacy.save()
+	var current := Profile.new()
+	current.path = path
+	current.load_disk()
+	check(current.data.items==legacy.data.items and (current.data.medals & (1<<25))!=0,"old collection with 59")
+	current.data.items=1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)
+	current.data.medals=0
+	current.save()
+	var sparse := Profile.new()
+	sparse.path = path
+	sparse.load_disk()
+	check(JSON.parse_string(FileAccess.get_file_as_string(path)).items is String,"high bits saved as a decimal string")
+	check(sparse.data.items==(1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)),"sparse 60-bit set in a new instance")
+	for suffix in ["",".bak",".tmp"]:
+		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
 
 func lifecycle() -> void:
-	check(Arena.ITEMS.size() == 54 and Extra.ITEMS.size() == 18, "item count")
+	check(Arena.ITEMS.size() == 60 and Routes.TOOLS.size() == 60, "item count")
 	var names := {}
-	for id in range(36,54):
+	for id in range(36,60):
 		var a := fresh()
 		var desc: Array = Arena.ITEMS[id]
-		check(desc == Extra.ITEMS[id-36] and not names.has(desc[0]), "consistency %d"%id)
+		var spec:Dictionary=Routes.TOOLS[id]
+		check(spec.id==id and desc == [spec.name,spec.tip] and not names.has(desc[0]), "consistency %d"%id)
 		names[desc[0]] = true
 		a.pickup(21,ORIGIN)
 		a.pickup(id,ORIGIN)
 		check(a.picked_count == 2 and a.coins == 2, "shared pickup rewards %d"%id)
-		if id in Extra.DURATION:
-			var seconds: float = Extra.DURATION[id]*1.35
+		var timers:Dictionary=Extra.DURATION if id<54 else Drafting.DURATION
+		check(timers.has(id)==spec.copy,"registration of timed pickup %d"%id)
+		if id in timers:
+			var seconds: float = timers[id]*1.35
 			check(not a.buffs.has(21) and is_equal_approx(a.buffs[id],seconds), "copy extension %d"%id)
 			advance(a, ceili(seconds*60)+2)
 			check(not a.buffs.has(id) and a.extra.pins.is_empty(), "effect expires %d"%id)
@@ -281,7 +314,7 @@ func lifecycle() -> void:
 	var all := fresh()
 	for j in 155: dot(all,Vector2(18+30*(j%13),20+48*(j/13)), j%10)
 	for i in 3:
-		for id in range(36,54): all.pickup(id,ORIGIN)
+		for id in range(36,60): all.pickup(id,ORIGIN)
 	advance(all,420)
 	check(not all.done and all.kills+all.dots.size() == 155, "dense overlapping tools count each point once")
 	check(all.extra.pins.is_empty() and all.extra.bubbles.is_empty() and all.extra.petals.is_empty()

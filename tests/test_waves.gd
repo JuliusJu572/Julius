@@ -51,7 +51,7 @@ func _initialize():
 	var bosses := 0
 	var scheduled := 0
 	for level in range(1, Stages.ROOMS + 1):
-		var stage := Stages.info(level)
+		var stage := Stages.legacy_info(level)
 		check(stage.boss == (level % 5 == 0), "boss placement")
 		check(stage.time == mini(60,20+level/2) and stage.period == maxf(2.0,7-.5*(level/20)), "timer")
 		if stage.boss:

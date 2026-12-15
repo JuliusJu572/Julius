@@ -277,6 +277,7 @@ func test_live_schedule() -> void:
 		board.elapsed = tier[0]
 		var hits := 0
 		var seen := {}
+		var groups := [0,0,0]
 		var on_beat := true
 		for value in SAMPLES:
 			var e := Emitter.new()
@@ -288,11 +289,18 @@ func test_live_schedule() -> void:
 			if first_seed < 0 and tier[0] == 20: first_seed = value
 			hits += 1
 			seen[e.pattern] = true
+			groups[0 if e.pattern<30 else (1 if e.pattern<40 else 2)] += 1
 			on_beat = on_beat and e.next_at == board.elapsed + 2.0 and not e.marker.is_finite()
 		var expected: float = (tier[2] - 1.0) / tier[2] / tier[1]
 		print("Live %ds: %d/%d draws, %.2f%% expected." % [tier[0], hits, SAMPLES, 100*expected])
 		check(absf(float(hits)/SAMPLES - expected) < .025, "tier odds at %d" % tier[0])
-		check(seen.size() == Emitter.Shape.size() and on_beat, "shape coverage and warning lead")
+		var eligible := 36 if tier[0]<60 else (46 if tier[0]<120 else 50)
+		check(seen.size() == eligible and on_beat, "shape coverage and warning lead")
+		for id in range(30,50):
+			check(seen.has(id)==(tier[0]>=120 or id in [30,38,40,41,44,47] or
+				(tier[0]>=60 and id not in [34,35,37,49])), "content eligibility %d"%id)
+		for pool in 3:
+			check(absf(float(groups[pool])/hits-[.60,.20,.20][pool])<.05,"content pool %d"%pool)
 	board.free()
 	check(first_seed >= 0, "no live opportunity at 20 seconds")
 	if first_seed < 0: return
@@ -362,17 +370,19 @@ func trial(shape: int, phrase := 0) -> Arena:
 
 func test_catalog() -> void:
 	var names := {}
-	var sizes := [14,20,15,10,1,12,66,51,42,36,32,24,20,26,60,51,44,55,54,30,7,14,28,44,25,36,19,42,30,21]
-	var counts := [9,8,9,10,90,36,9,6,8,9,9,12,10,9,7,8,8,8,7,10,22,13,9,8,9,8,11,7,8,12]
+	var sizes := [14,20,15,10,1,12,36,51,42,36,32,24,20,26,60,51,44,55,54,30,7,14,28,44,25,36,19,42,30,21]
+	var counts := [9,8,9,10,90,36,5,6,8,9,9,12,10,9,7,8,8,8,7,10,22,13,9,8,9,8,11,7,8,12]
 	for column in [Emitter.TITLES, Emitter.PACE, Emitter.RATINGS, Emitter.CADENCE]:
-		check(column.size() == 30, "catalog covers every formation")
-	check(Emitter.Shape.size() == 30, "thirty distinct enum values")
-	for shape in 30:
+		check(column.size() == 50, "catalog covers every formation")
+	check(Emitter.Shape.size() == 50, "fifty distinct enum values")
+	for shape in 50:
 		var title: String = Emitter.TITLES[shape]
 		check(not title.is_empty() and not names.has(title), "unique shape name %s" % title)
 		names[title] = true
 		check(Emitter.RATINGS[shape] in [1,2,3] and Emitter.PACE[shape].length() in [2,3,4],
 			"catalog rating and pace for %s" % title)
+		# The full path and edge-admission assertions live in test_variants.
+		if shape>=30: continue
 		var a := trial(shape)
 		var e = a.emitter
 		advance(a, 40)
@@ -409,14 +419,14 @@ func test_gap_and_words() -> void:
 	advance(gap, 122)
 	for beat in 3:
 		var rays: PackedVector2Array = e._velocities()
-		var axis := Vector2.from_angle(e.previous_gap+beat*.52)
-		check(rays.size() == 66 and Array(rays).all(func(v): return absf(v.length()-175.95)<.01),
-			"one regular 66-dot front")
+		var axis := Vector2.from_angle(e.previous_gap+beat*deg_to_rad(15))
+		check(rays.size() == 36 and Array(rays).all(func(v): return absf(v.length()-140)<.01),
+			"one regular 36-dot front")
 		var clear := true
 		for v in rays:
-			if absf(axis.angle_to(v)) < .34: clear = false
-		check(clear and absf(axis.angle_to(rays[0])-.3443)<.001, "real traversable opening shifts by .52 rad")
-		advance(gap, 51 if beat == 0 else 49)
+			if absf(axis.angle_to(v)) < deg_to_rad(42.99): clear = false
+		check(clear and absf(axis.angle_to(rays[0])-deg_to_rad(43))<.001, "real traversable opening shifts by 15 degrees")
+		advance(gap, 63 if beat == 0 else 65)
 	check(e.fired == 3 and e.featured & 1, "three rotating gap fronts")
 	gap.free()
 
@@ -543,7 +553,11 @@ func test_source_positions() -> void:
 				valid=valid and Rect2(48,52,304.01,516.01).has_point(p) and p.distance_to(a.player)>=145
 				valid=valid and e._down*(310-p.y)>=0
 				quadrants[Vector2i(int(p.x>=200),int(p.y>=310))]=true
-			check(valid and quadrants.size()==4,"visible sites in all quadrants, shape %d"%shape)
+				if shape>=40 and shape!=46:
+					valid=valid and p.y<=94
+				elif shape==46: valid=valid and (p.x<=80 or p.x>=320)
+			var expected := 2 if shape>=40 and shape!=46 else 4
+			check(valid and quadrants.size()==expected,"visible sites across eligible sectors, shape %d"%shape)
 	# Both lines must be upright regardless of the launch hemisphere.
 	for y in [132.,488.]:
 		var letters:=trial(Emitter.Shape.WORDS)

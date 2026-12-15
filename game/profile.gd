@@ -10,7 +10,7 @@ var data = {
 	"plays":0,"seconds":0.0,"kills":0,"chain":0,"recent":[],
 	"max_level":1,"cleared":0,"mastery":[0,0,0,0,0,0,0,0],
 	"music":true,"sound":true,"vibrate":true,"relative":true,"sensitivity":1.4,
-	"offset":52,"motion":true,"items":0,"guided":false,"tint":0
+	"offset":52,"motion":true,"catalog_version":60,"items":0,"guided":false,"tint":0
 }
 var volatile_mode = false
 
@@ -51,6 +51,10 @@ func load_disk():
 				data[key] = int(parsed[key])
 			elif typeof(data[key]) == typeof(parsed[key]):
 				data[key] = parsed[key]
+		var legacy_mask=(1<<54)-1
+		if int(parsed.get("catalog_version",54))<=54 and int(data.items)&legacy_mask==legacy_mask:
+			data.medals=int(data.medals)|(1<<25)
+		data.catalog_version=60
 		_normalise()
 		_using_backup = file != path
 		break

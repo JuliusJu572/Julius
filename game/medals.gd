@@ -7,7 +7,7 @@ const COLLECT := 4
 const LAST := 255
 const ROOM_MASK := FINISH | CLEAN | COLLECT
 const MEDAL_MASK := (1 << 30) - 1
-const TOTAL_ITEMS := 54
+const TOTAL_ITEMS := 60
 const COMPLETE_CATALOG := (1 << TOTAL_ITEMS) - 1
 
 # Stable indices for the bits stored in flight.json. Append new entries only.
@@ -41,7 +41,7 @@ const CATALOG := [
 	["身无长物", "不拾道具通过首领关"],
 
 	["六角拼图", "拾取 12 种不同道具"],
-	["全都试过", "在正式飞行中拾遍 54 种道具"],
+	["全都试过", "在正式飞行中拾遍 60 种道具"],
 	["纸飞机队", "用全部 8 架飞机完成无尽飞行"],
 	["三星入手", "在同一关集齐三颗星"],
 	["群星闪耀", "集齐一整章的 45 颗星"],
@@ -50,6 +50,7 @@ const CATALOG := [
 
 
 static func target(level: int) -> int:
+	if level>0 and preload("res://game/rules.gd").ROOMS:return preload("res://game/routes.gd").ROOMS[level].goal
 	return 2 if level % 5 == 0 else mini(6,(20+level/2)/10)
 
 

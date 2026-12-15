@@ -37,7 +37,7 @@ func _empty() -> Arena:
 
 
 func _test_pickups() -> void:
-	_check(Arena.ITEMS.size() == 54, "item catalog")
+	_check(Arena.ITEMS.size() == 60, "item catalog")
 	for id in Arena.ITEMS.size():
 		var arena := _empty()
 		var found := []
@@ -214,11 +214,13 @@ func _test_flick() -> void:
 func _test_endless() -> void:
 	var arena := _empty()
 	arena.previous_best = 1.2
-	arena.view_motion = false # Check the simulation clock with hitstop disabled.
+	arena.view_motion = false
+	var paused := 0.
 	arena.safe = 500.0
 	for frame in 310 * 15:
+		paused+=minf(arena.punch,1.0/15)
 		arena.step(1.0 / 15)
-	_check(absf(arena.elapsed - 310.0) < TICK, "continuous real-time play")
+	_check(absf(arena.elapsed + paused - 310.0) < TICK, "continuous real-time play")
 	_check(arena.record and not arena.done and not arena.exit_open, "endless high score")
 	_check(arena.dots.size() <= arena.emitter.DENSE_LIMIT and arena.director.visits>=3 and arena.director.victories>0, "bounded persistence")
 	arena.free()
@@ -250,7 +252,7 @@ func _test_campaign() -> void:
 			if arena.exit_open or arena.done:
 				break
 		_check(arena.exit_open and not arena.done, "manual exit %d" % level)
-		_check(arena.elapsed>=arena.stage.time,"gate timer %d" % level)
+		_check(arena.elapsed>=arena.gate_at and (not fighting or (arena.defeat_at>=0 and arena.gate_at-arena.defeat_at<=4.067)), "gate timer %d" % level)
 		if fighting:
 			_check(arena.boss == null, "boss defeated before leaving %d" % level)
 		else:

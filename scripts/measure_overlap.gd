@@ -25,6 +25,8 @@ func measure(shape: int) -> Dictionary:
 	a.safe = 60.0
 	a.paint.enabled = false
 	a.view_motion = false
+	var queue := shape>=Emitter.Paths.QUEUE
+	var source_frames := 0
 	var start := -1
 	var placed := false
 	var owner := -1
@@ -52,7 +54,13 @@ func measure(shape: int) -> Dictionary:
 			start = tick
 			owner = source.source
 		elif source.is_empty() or source.source!=owner:
-			break
+			# Edge waves have one launch, then staggered admissions. Include
+			# the final queue's tail without counting each bead as a new wave.
+			if not queue or a.emitter._queues.is_empty(): break
+		if not source.is_empty(): source_frames+=1
+		if queue and not a.emitter._queues.is_empty():
+			var latest=a.emitter._queues.back()
+			if latest.age==0: volleys.append([tick-start,latest.waiting.size()])
 		# Measure motion from the same live dictionaries before and after the
 		# physics step. Both endpoints must be on paper. Stops count as zero.
 		var distance := 0.0
@@ -71,10 +79,10 @@ func measure(shape: int) -> Dictionary:
 			var age := roundi(d.age*HZ)
 			if age==1: born+=1
 			if not FIELD.has_point(d.p):continue
-			visible[tick-age+1] = true
+			visible[d.wave_id if queue else tick-age+1] = true
 			previous.append(d)
 			positions.append(d.p)
-		if born>0: volleys.append([tick-start,born])
+		if born>0 and not queue: volleys.append([tick-start,born])
 		peak = maxi(peak,visible.size())
 		frames.append([born,distance,samples,visible.size()])
 	var expired: bool = a.emitter.source.is_empty() or a.emitter.source.source!=owner
@@ -102,12 +110,12 @@ func measure(shape: int) -> Dictionary:
 			max_silent = maxi(max_silent,silent)
 			max_empty = maxi(max_empty,empty)
 	var last: int = volleys.back()[0]
-	return {"shape":shape,"name":Emitter.TITLES[shape],"seconds":frames.size()*DT,
+	return {"shape":shape,"name":Emitter.TITLES[shape],"seconds":source_frames*DT,"observation_s":frames.size()*DT,
 		"batches":volleys.size(),"dots":count[0]+count[1],"first_s":volleys[0][0]*DT,
 		"first_gap_s":(volleys[1][0]-volleys[0][0])*DT,"peak_batches":peak,
 		"early_dps":count[0]*float(HZ)/half,"late_dps":count[1]*float(HZ)/(frames.size()-half),
 		"early_speed":travel[0]*HZ/maxi(1,samples[0]),"late_speed":travel[1]*HZ/maxi(1,samples[1]),
-		"last_s":last*DT,"tail_s":(frames.size()-last)*DT,
+		"last_s":last*DT,"tail_s":(source_frames-last)*DT,
 		"late_max_no_birth_s":max_silent*DT,"late_max_empty_s":max_empty*DT,"volleys":volleys}
 
 

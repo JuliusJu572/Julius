@@ -2,6 +2,12 @@ extends Node2D
 
 ## The arena owns collisions and combat time. Animations use this same clock.
 signal orb(pos: Vector2, velocity: Vector2, kind: int)
+signal countered(event: Dictionary)
+
+const Duel := preload("res://game/duel.gd")
+var duel
+var id: int:
+	get: return _index
 
 const Atlas := preload("res://game/boss_data.gd")
 const HOT := Color("#ff4937")
@@ -15,6 +21,9 @@ class Pulse:
 	var velocity: Vector2
 	var kind: int
 	var at: float
+	var role := ""
+	var curve := {}
+	var secondary := false
 
 class Dash:
 	var a: Vector2
@@ -56,6 +65,7 @@ static func hint(index: int) -> String:
 
 
 func setup(index: int, hp_value: float) -> void:
+	duel = null
 	_index = clampi(index, 1, 51)
 	_texture = Atlas.FACES[_index-1][2]
 	max_hp = maxf(1.0, hp_value)
@@ -82,15 +92,33 @@ func setup(index: int, hp_value: float) -> void:
 	queue_redraw()
 
 
+func enable_adventure(arena) -> void:
+	if arena.level>0 and duel==null:
+		duel = Duel.new(self,arena)
+
+
+static func move_curve(dot: Dictionary, travel: float) -> bool:
+	return Duel.move_curve(dot,travel)
+
+
+func auto_hit(amount: float) -> void:
+	hit(amount)
+	if duel and hp>0: duel.boost()
+
+
 func hit(amount: float) -> void:
 	if amount > 0.0 and hp > 0.0:
 		hp = maxf(0.0, hp - amount)
 		_blink = 0.12
+		if duel and hp<=0: duel.finish()
 		queue_redraw()
 
 
 func step(dt: float, player: Vector2) -> void:
 	if hp <= 0.0 or dt <= 0.0:
+		return
+	if duel:
+		duel.advance(dt,player)
 		return
 	_clock += dt
 	_round_time += dt
@@ -444,14 +472,15 @@ func _compose(player: Vector2) -> void:
 # Warnings use the same world positions as the emitters. A pale stamp is an
 # echo, never another hitbox. The hollow marks remain in reduced motion.
 func _preview() -> void:
+	var notice: float = duel.notice if duel else NOTICE
 	for dash in _dashes:
 		var wait := dash.at - _round_time
-		if wait > NOTICE: continue
+		if wait > notice: continue
 		var src := (position if wait < 0.0 else dash.a) - position
 		var dst := dash.b - position
 		var direction := src.direction_to(dst)
 		if src.distance_to(dst) < 2: continue
-		var progress := 1.0 if reduced_motion else clampf(1.0-wait/NOTICE, 0, 1)
+		var progress := 1.0 if reduced_motion else clampf(1.0-wait/notice, 0, 1)
 		draw_dashed_line(src, dst, Color(HOT, .7), 2.4, 7.0)
 		var head := src.lerp(dst, .72 if reduced_motion else .26 + .54 * progress)
 		_chevron(head, direction, HOT, 5.5)
@@ -476,7 +505,7 @@ func _preview() -> void:
 	# stacked trains and rotating spirals readable without a forest of arrows.
 	for shot in _pulses:
 		var when := shot.at - _round_time
-		if when > .70: continue
+		if when > (notice if duel else .70): continue
 		if not earliest.has(shot.point) or when < earliest[shot.point]:
 			earliest[shot.point] = when
 	for source: Vector2 in earliest:
@@ -591,6 +620,7 @@ func _pose() -> Vector4:
 func _draw() -> void:
 	if hp <= 0 or not _texture: return
 	_preview()
+	if duel: duel.draw()
 	var pose := _pose()
 	var edge := radius*2.39
 	draw_set_transform(Vector2(0,pose.w),pose.x,Vector2(pose.y,pose.z))

@@ -49,12 +49,22 @@ static func choose_power(a) -> int:
 			return ROOM_POOL[a.rng.randi_range(0, COUNTS[tier]-1)]
 	elif a.rng.randf() < .64:
 		return CLASSICS[a.rng.randi_range(0,10)]
-	if a.rng.randf()<.45:return a.rng.randi_range(36,a.ITEMS.size()-1)
-	return a.rng.randi_range(0,a.ITEMS.size()-1)
+	if a.rng.randf()<.45:
+		var original:int=a.rng.randi_range(36,53)
+		if not a.level and preload("res://game/rules.gd").ART_TOOLS and a.content_rng.randf()<.25:
+			return a.content_rng.randi_range(54,59)
+		return original
+	return a.rng.randi_range(0,53)
 
 
 static func available(a, id: int) -> bool:
 	if a.items.size() >= (1 if a.level and not a.boss else 3): return false
+	if id>=54:
+		for active in a.buffs:
+			if active>=54:return false
+		for obj in a.items:
+			if obj.id>=54:return false
+	if not a.level and a.practice_item<0 and id==21 and (a.boss or a.director.pending or a.director.eta<4.6):return false
 	if id in [4,6,13,14,19,24,33] or id>=36:
 		if a.buffs.has(id): return false
 		for item in a.items:

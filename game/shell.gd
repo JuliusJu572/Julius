@@ -40,6 +40,9 @@ static func guard(a, p: Vector2, t: float, layers: int, reactive: bool) -> void:
 	if layers >= 2:
 		a.draw_arc(p,r-5.1,0,TAU,52,DEEP,1.55,true)
 	a.draw_arc(p,r-1.3,0,TAU,52,Color(Color.WHITE,.94),4.8,true)
+	if not reactive:
+		for j in 4:a.draw_arc(p,r-1.3,j*PI*.5+.09,(j+1)*PI*.5-.09,14,LEAF,2.6,true)
+		return
 	a.draw_arc(p,r-1.3,0,TAU,52,LEAF,2.6,true)
 	for i in 4:
 		var v := Vector2.from_angle(angle+i*PI*.5)

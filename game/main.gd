@@ -32,6 +32,7 @@ var start_snapshot={}
 var trial_rhythm:=0
 var trial_density:=1
 var results={}
+const Review=preload("res://game/flight_review.gd")
 var buttons=[]
 var finger=-2
 var pressed=""
@@ -120,6 +121,7 @@ func _place_canvas(safe:Rect2):
 	queue_redraw()
 
 func change(next:String):
+	prime.clear()
 	if arena: arena.cancel_drag()
 	finger=-2
 	pressed=""
@@ -161,9 +163,6 @@ func unlocked()->bool:
 
 func choose_pilot(id:int):
 	selected=posmod(id,8)
-	if unlocked():
-		data.pilot=selected
-		profile.save()
 	queue_redraw()
 
 func home():
@@ -191,7 +190,11 @@ func play(at:int,snapshot:Dictionary={}):
 	field.add_child(arena)
 	start_snapshot=snapshot.duplicate(true)
 	if not start_snapshot.has("seed"): start_snapshot.seed=randi()
+	selected=data.pilot
 	arena.setup(at,selected,start_snapshot,data)
+	if Arena.Rules.REVIEW and not practice:
+		arena.review=Review.new()
+		arena.review.sample(arena)
 	arena.finished.connect(_end)
 	arena.sound.connect(_effect)
 	arena.found.connect(_power)
@@ -200,7 +203,7 @@ func play(at:int,snapshot:Dictionary={}):
 
 
 func _power(id:int):
-	audio.power(id)
+	audio.power(Arena.Routes.TOOLS[id].sound)
 	if data.vibrate and not profile.volatile_mode:Input.vibrate_handheld(12)
 
 func _effect(key):
@@ -209,10 +212,24 @@ func _effect(key):
 		Input.vibrate_handheld(40 if key in ["die","hit"] else 12)
 
 func _end(won:bool):
-	results={"won":won,"best":arena.level==0 and arena.elapsed>data.best}
-	if not practice:
-		results.earned=profile.reward(arena,won)
-	else:results.best=false
+	if arena.reward_done or scene=="pause":return
+	arena.reward_done=true
+	var old=Medals.mask_for(data,arena.level)
+	var before=int(data.coins)
+	var run_mask=0
+	if won and arena.level and not practice:
+		run_mask=1|(2 if not arena.hits else 0)|(4 if arena.picked_count>=Medals.target(arena.level) else 0)
+	results={"won":won,"best":not practice and arena.level==0 and arena.elapsed>data.best,
+		"level":arena.level,"pilot":arena.pilot,"elapsed":arena.elapsed,"defeat_at":arena.defeat_at,
+		"gate_at":arena.gate_at,"hits":arena.hits,"picked":arena.picked_count,"kills":arena.kills,
+		"cause":arena.last_hit.duplicate(true),"phase_at_end":arena.last_hit.get("stage_phase",arena.phase),
+		"practice":practice,"old_mask":old,"run_mask":run_mask,"counters":arena.counters,
+		"boss_hp":arena.boss.hp/arena.boss.max_hp if arena.boss else 0.,
+		"primary_action":("again" if practice or not won else ("home" if arena.level==255 else "next"))}
+	if not practice:results.earned=profile.reward(arena,won)
+	results.coins_delta=int(data.coins)-before
+	results.mask=Medals.mask_for(data,arena.level)
+	results.new_bits=results.mask&~old
 	if won and arena.level%5==0: results.title=Boss.title(arena.level/5)
 	_effect("clear" if won else ("record" if results.best else "die"))
 	if not won and not practice and DisplayServer.get_name()!="headless":
@@ -235,6 +252,7 @@ func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
 		if is_node_ready() and not preview:
 			if scene=="play": change("pause")
+			elif scene=="ready": change("ready")
 			profile.save()
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready(): back()
 
@@ -250,6 +268,7 @@ func back():
 		"award":
 			detail=focus_medal/6
 			change("book")
+		"review":change("end")
 		"album":change(return_scene)
 		"photo":change("album")
 		"home","impact":pass
@@ -289,15 +308,53 @@ func _at(p:Vector2)->String:
 		if item[0].has_point(p):return item[1]
 	return ""
 
+var prime: Array[Vector2] = []
+var primary_frame := -1
+
+func _primary()->Array:
+	if scene=="pause":return ["继续飞行","resume"]
+	if practice:return ["再次试飞","again"]
+	if results.get("won",false):
+		return ["返回主页","home"] if arena.level==255 else ["下一关","next"]
+	return ["再来一次","again"]
+
+func _start_drag(id:int,p:Vector2,release:bool):
+	prime.append(p)
+	if down_point.distance_squared_to(p)<16.0 and not is_equal_approx(down_point.distance_squared_to(p),16.0):
+		if release:
+			finger=-2
+			prime.clear()
+		return
+	var samples=prime.duplicate()
+	var start=down_point
+	change("play")
+	finger=id
+	down_point=start
+	last_point=start
+	arena.begin_drag(start-field.position)
+	for point in samples:
+		if point!=last_point:arena.drag_to(point-field.position,point-last_point)
+		last_point=point
+	if release:
+		arena.end_drag()
+		finger=-2
+
 func _input(e):
 	if preview or scene=="impact":return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_ESCAPE,KEY_P:back()
 			KEY_ENTER,KEY_SPACE:
-				if scene=="home" and unlocked():play(0)
-				elif scene in ["pause","ready"]:change("play")
-				elif scene=="end":act("again")
+				if primary_frame==Engine.get_process_frames():return
+				if scene=="home" and unlocked():
+					primary_frame=Engine.get_process_frames()
+					play(0)
+				elif scene=="ready":
+					primary_frame=Engine.get_process_frames()
+					change("play")
+				elif scene in ["pause","end"]:
+					primary_frame=Engine.get_process_frames()
+					act(_primary()[1])
 
 			KEY_LEFT,KEY_RIGHT:
 				if scene=="hangar": choose_pilot(selected+(-1 if e.keycode==KEY_LEFT else 1))
@@ -318,12 +375,29 @@ func _input(e):
 	if tap and e.pressed:
 		if finger!=-2:return
 		pressed=_at(p)
-		if scene=="ready" and pressed=="":change("play")
+		if scene=="review" and pressed=="scrub":arena.review.seek(p.x)
+		prime.clear()
 		finger=id
 		down_point=p
 		last_point=p
 		if scene=="play" and pressed=="":arena.begin_drag(p-field.position)
-	elif id==finger:
+	elif id==finger and finger!=-2:
+		if tap and e.canceled:
+			finger=-2
+			pressed=""
+			prime.clear()
+			if arena:arena.cancel_drag()
+			return
+		if scene=="review" and pressed=="scrub":
+			arena.review.seek(p.x)
+			if tap:
+				finger=-2
+				pressed=""
+			queue_redraw()
+			return
+		if scene=="ready" and pressed=="":
+			_start_drag(id,p,tap)
+			return
 		if tap:
 			if scene=="play":
 				if pressed=="" and p!=last_point:arena.drag_to(p-field.position,p-last_point)
@@ -339,6 +413,9 @@ func _input(e):
 				elif scene in ["album","photo"]:act("next_pic" if forward else "prev_pic")
 				elif (forward and detail<(_last_page())) or (not forward and detail>0):act("more" if forward else "prev")
 			elif cmd!="" and cmd==_at(p) and down_point.distance_to(p)<28:
+				if scene in ["end","pause"] and cmd==_primary()[1]:
+					if primary_frame==Engine.get_process_frames():return
+					primary_frame=Engine.get_process_frames()
 				act(cmd)
 		elif scene=="play" and pressed=="":
 			arena.drag_to(p-field.position,p-last_point)
@@ -354,6 +431,13 @@ func act(cmd:String):
 	audio.sfx("tap")
 	match cmd:
 		"back":back()
+		"boss_return":
+			detail=(arena.boss_id-1)/12
+			panel=0
+			arena.queue_free()
+			arena=null
+			practice=false
+			change("book")
 		"book_return":
 			if arena.practice_pattern>=0:
 				detail=Patterns.WORD_PAGE if start_snapshot.has("phrase") else arena.practice_pattern/10
@@ -382,20 +466,28 @@ func act(cmd:String):
 			play(0,{"practice_item":(arena.practice_item+1)%Arena.ITEMS.size()})
 		"home":home()
 		"left","right":choose_pilot(selected+(1 if cmd=="right" else -1))
+		"equip":
+			if scene=="hangar" and unlocked():
+				data.pilot=selected
+				profile.save()
+				home()
 		"unlock":
+			if scene!="hangar" or unlocked():return
 			if data.coins<COST[selected]:
 				note("还需 %d 枚金币  ·  清除彩点可获得"%(COST[selected]-data.coins))
 			else:
 				data.coins-=COST[selected]
 				data.unlocked=int(data.unlocked)|(1<<selected)
-				choose_pilot(selected)
+				profile.save()
 				_effect("record")
 				note("新飞机已入库")
 		"settings":
 			from_pause=scene=="pause"
 			change("settings")
 		"log":change("log")
-		"hangar":change("hangar")
+		"hangar":
+			selected=data.pilot
+			change("hangar")
 		"book":
 			panel=2
 			detail=0
@@ -404,6 +496,10 @@ func act(cmd:String):
 			panel=["bosses","items","medals","patterns"].find(cmd)
 			detail=0
 			change("book")
+		"review":
+			if scene=="end" and arena.review:
+				arena.review.seek(350)
+				change("review")
 		"album":
 			if album.cards.is_empty():return
 			return_scene=scene
@@ -456,7 +552,7 @@ func act(cmd:String):
 				focus_medal=int(cmd.trim_prefix("award"))
 				change("award")
 			elif cmd.begins_with("face"):
-				play(int(cmd.trim_prefix("face"))*5,{"practice_boss":true})
+				play(int(cmd.trim_prefix("face"))*5,{"practice_boss":true,"from_book":scene=="book"})
 			elif cmd.begins_with("pattern"):
 				play(0,{"practice_pattern":int(cmd.trim_prefix("pattern"))})
 			elif cmd.begins_with("phrase"):
@@ -481,6 +577,7 @@ func _draw():
 		"hangar":_hangar()
 		"ready","play","impact":_hud()
 		"pause","end":_result_ui()
+		"review":arena.review.draw(self,arena)
 		"map":_map_ui()
 		"settings":_settings_ui()
 		"log":_log_ui()
@@ -601,7 +698,7 @@ func _hangar():
 	if unlocked():
 		var mastery=mini(10,1+int(data.mastery[selected]/180.0))
 		label("Lv. %d    ·    最佳  "%mastery+clock_text(float(data.best_by[selected])),200,590,16,MUTED)
-		action_btn(654,"选用","home")
+		action_btn(654,"使用中" if data.pilot==selected else "选用","equip")
 	else:
 		label("持有 %d 枚金币"%data.coins,200,591,16,MUTED)
 		action_btn(654,"解锁   %d  金币"%COST[selected],"unlock",SUN,INK)
@@ -623,10 +720,13 @@ func _hud():
 			box(Rect2(138,73,124*maxf(.01,a.boss.hp/a.boss.max_hp),3),RED,2)
 			label("%d s"%ceili(a.director.eta),286,73,11,MUTED)
 	elif a.boss:
-		label("%02d"%ceili(a.stage.time-a.elapsed) if a.elapsed<a.stage.time else Boss.title(a.boss_id),200,37,18,INK)
+		label(Boss.title(a.boss_id),200,40,18,INK,0,true,185)
 		box(Rect2(135,61,130,4),RULE,2)
 		box(Rect2(135,61,130*maxf(.01,a.boss.hp/a.boss.max_hp),4),RED,2)
-	elif a.exit_open:glyph("up",Vector2(200,50),1.35,MINT)
+		for step in ([.33,.67] if a.boss_id==51 else [.5]):
+			line(Vector2(135+130*step,59),Vector2(135+130*step,67),PAPER,1.6)
+	elif a.exit_open:label("向上飞出",200,50,20,MINT,0,true)
+	elif a.defeat_at>=0:label("已击退  ·  %d"%maxi(1,ceili(a.gate_at-a.elapsed-.000001)),200,50,19,INK)
 	else:_numeral("%02d"%ceili(maxf(0,a.stage.time-a.elapsed)),200,50,30,digits)
 	var n=str(a.coins)
 	var w=light.get_string_size(n,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
@@ -636,10 +736,14 @@ func _hud():
 	_numeral(n,379-w*.5,51,21,Color("b17809"))
 	if scene=="ready":
 		var msg="任意位置滑动，手速就是飞行速度" if a.elapsed==0 else "拖动继续"
-		if a.boss and a.elapsed==0:msg=Boss.hint(a.boss_id)
+		if a.level and a.elapsed==0:
+			msg=a.objective()
+			if a.level==1:msg="拖动飞机，躲开彩点"
+			elif a.level==5:msg="红线定住，再横移"
+			elif a.level==8:msg="进金圈后，滑动瞄准"
 		if practice:
 			if a.practice_item>=0:
-				msg="滑动瞄准" if a.practice_item==24 else "按住拖动"
+				msg=Arena.ITEMS[a.practice_item][1]
 				round_btn(50,748,"back","book_return")
 				round_btn(350,748,"next","next_item")
 			if a.practice_pattern>=0:
@@ -650,59 +754,92 @@ func _hud():
 				round_btn(350,748,"next","next_pattern")
 			msg="试飞   "+msg
 		label(msg,200,749,14,MUTED,0,false,256 if practice else 340)
-	elif a.exit_open:label("飞向顶部出口",200,749,14,MINT)
-	elif a.message_t>0:label(a.message,200,749,14,MUTED)
-	else:Arena.Badge.rail(self,a)
+	else:
+		var msg=a.bottom_hint()
+		label(msg,200,728,13,INK,0,false,340)
+		Arena.Badge.rail(self,a,756)
+		if a.level and not practice:
+			var goal=Medals.target(a.level)
+			var count=mini(goal,a.picked_count)
+			for k in goal:
+				disk(Vector2(200+(k-(goal-1)*.5)*8,80),2.4,MINT if k<count else RULE)
+		if a.picked_time>0 and not Arena.Badge.site(a).is_finite():
+			Icons.draw(self,a.picked_id,Vector2(25,749),10)
+
+func _outcome(a,pause:bool)->Array:
+	if pause:return ["暂停",a.objective()]
+	var info=results.cause.get("cause","中弹")
+	if practice:return ["试飞  ·  不计成绩","已击退  ·  安全飞出" if results.won else info]
+	if a.level==0:return ["新纪录" if results.best else "飞行结束",info]
+	if results.won:
+		if a.boss_id:
+			return ["谢谢你飞到这里" if a.level==255 else "已击退  ·  安全飞出","%.2f 秒击退    ·    反制 %d 次"%[results.defeat_at,results.counters]]
+		return ["第 %03d 关  ·  过关"%a.level,"已从顶部飞出"]
+	if a.boss_id:
+		if results.defeat_at>=0:return ["已击退  ·  撤离中弹",("出口已开" if a.exit_open else "开门前")+"  ·  "+info]
+		return [Boss.title(a.boss_id)+"  ·  未击退","剩余 %d%%  ·  "%ceili(100*results.boss_hp)+info]
+	if a.exit_open:return ["出口已开  ·  中弹",info]
+	return ["第 %03d 关  ·  中弹"%a.level,"距离开门还差 %.1f 秒  ·  "%maxf(0,a.stage.time-a.elapsed)+info]
 
 func _result_ui():
 	var pause=scene=="pause"
-	var won=not pause and results.won
 	var a=arena
-	var title="暂停" if pause else ("过关" if won else ("新纪录" if results.best else "飞行结束"))
-	if won and a.level==255:title="谢谢你飞到这里"
-	label(title,200,157,28,INK,0,true)
-	var face=(a.boss_id-1 if a.boss_id>0 else (10 if won or results.get("best",false) else 15))
-	if pause:plane(Vector2(200,264),36,-1.0,a.pilot)
-	else:draw_texture_rect(Boss.Atlas.FACES[face][2],Rect2(157,221,86,86),false)
-	label(clock_text(a.elapsed),200,379,43,INK,0,true)
-	label("试飞    ·    不计成绩" if practice else "消除  %d       金币  +%d"%[a.kills,a.coins+(12 if won else 0)],200,448,16,MUTED)
-	if not practice and not pause:
-		var earned=results.get("earned",[])
-		if won: _stars(200,491,Medals.mask_for(data,a.level),9)
-		if a.level==0 and a.director.visits>0:label("击退首领   %d / %d"%[a.director.victories,a.director.visits],200,484,14,INK)
-		if not earned.is_empty():
-			label("达成   "+"  ·  ".join(earned),200,522,13,MUTED,0,false,338)
-	if pause:action_btn(553,"继续飞行","resume")
-	elif practice:action_btn(553,"再次试飞","again")
-	elif won and a.level<255:action_btn(553,"下一关","next")
-	elif won:action_btn(553,"返回主页","home")
-	else:action_btn(553,"再来一次","again")
-	if practice and a.practice_pattern>=0:
-		round_btn(79,694,"home","home")
-		Patterns.stamp(self,a.practice_pattern,Vector2(200,694),14)
-		hit(Rect2(151,663,98,86),"book_return")
-		round_btn(321,694,"next","next_pattern")
-		label("主页",79,729,13,MUTED)
-		label("弹幕图鉴",200,729,13,MUTED)
-		label("下一组",321,729,13,SKY)
-	elif practice and a.practice_item>=0:
-		round_btn(79,694,"home","home")
-		Icons.draw(self,a.practice_item,Vector2(200,694),16)
-		hit(Rect2(151,663,98,86),"book_return")
-		round_btn(321,694,"next","next_item")
-		label("主页",79,729,13,MUTED)
-		label("道具图鉴",200,729,13,MUTED)
-		label("下一件",321,729,13,SKY)
-	elif pause:
-		round_btn(149,701,"home","home")
-		round_btn(251,701,"settings","settings")
-	elif results.get("captured",false):
-		round_btn(138,697,"home","home")
-		mark("picture",Vector2(263,697),1.0,SKY)
-		label("主页",138,733,12,MUTED)
-		label("中弹瞬间",263,733,12,SKY)
-		hit(Rect2(206,665,112,91),"album")
-	else:round_btn(200,701,"home","home")
+	var words=_outcome(a,pause)
+	label(words[0],200,125,25,INK,0,true,346)
+	if pause or not a.boss_id:plane(Vector2(200,219),32,-1.22,a.pilot)
+	else:draw_texture_rect(Boss.Atlas.FACES[a.boss_id-1][2],Rect2(163,182,74,74),false)
+	label(clock_text(a.elapsed),200,331,43,INK,0,true)
+	label(words[1],200,388,15,MUTED,0,false,350)
+	if not pause:
+		label("消除  %d"%a.kills if practice else "消除  %d      金币  +%d"%[a.kills,results.coins_delta],200,426,16,INK)
+		if not practice:
+			if a.level>0:
+				_stars(200,462,results.mask,9)
+				var names=[]
+				for i in 3:
+					if results.new_bits&(1<<i):
+						var x=200+(i-1)*24.3
+						line(Vector2(x-7,476),Vector2(x+7,476),SUN,2.)
+						names.append(["通关","无伤","收集"][i])
+				var change_text=("新获"+"、".join(names)+"星") if names else ""
+				if a.hits and results.old_mask&2:
+					change_text+=("    " if names else "")+"无伤已在此前获得"
+				elif a.hits and not change_text:change_text="本局受击 · 无伤星未获得"
+				label(change_text,200,494,13,MUTED,0,false,350)
+			elif a.director.visits:label("击退首领   %d / %d"%[a.director.victories,a.director.visits],200,463,14,INK)
+			var earned=results.get("earned",[])
+			if not earned.is_empty():
+				label(("达成 ×%d    "%earned.size() if earned.size()>1 else "达成    ")+earned[0],200,521,13,SKY,0,false,338)
+	var primary=_primary()
+	action_btn(553,primary[0],primary[1])
+	var actions=[["home","主页"]]
+	if pause:actions.append(["settings","设置"])
+	elif practice:
+		if a.practice_item>=0 or a.practice_pattern>=0:
+			var item=a.practice_item>=0
+			actions.append(["book_return","道具图鉴" if item else "弹幕图鉴"])
+			actions.append(["next_item" if item else "next_pattern","下一件" if item else "下一组"])
+		elif start_snapshot.get("from_book",false):actions.append(["boss_return","首领图鉴"])
+	elif not results.won:
+		if a.review and not a.review.frames.is_empty():actions.append(["review","最后两秒"])
+		if results.get("captured",false):actions.append(["album","中弹瞬间"])
+	elif a.level==255:actions.clear()
+	for j in actions.size():
+		var x=200+(j-(actions.size()-1)*.5)*124
+		var cmd=actions[j][0]
+		var q=Vector2(x,694)
+		if cmd=="review":
+			ring(q,12,SKY,1.8)
+			path([q+Vector2(0,-7),q,q+Vector2(5,3)],SKY,1.8)
+			line(q+Vector2(-4,-16),q+Vector2(4,-16),SKY,2.)
+		elif cmd=="album":mark("picture",q,.95,INK)
+		elif cmd=="book_return":
+			if a.practice_item>=0:Icons.draw(self,a.practice_item,q,15)
+			else:Patterns.stamp(self,a.practice_pattern,q,14)
+		elif cmd=="boss_return":draw_texture_rect(Boss.Atlas.FACES[a.boss_id-1][2],Rect2(q-Vector2(14,14),Vector2(28,28)),false)
+		else:glyph("next" if cmd.begins_with("next") else cmd,q,1.,INK)
+		label(actions[j][1],x,730,13,SKY if cmd=="review" else MUTED)
+		hit(Rect2(x-50,664,100,86),cmd)
 
 
 func _stars(x:float,y:float,mask:int,r:float):
@@ -738,9 +875,13 @@ func _map_ui():
 	else:
 		var s=Stages.info(selected_level)
 		label("首领  ·  "+Boss.title(selected_level/5) if s.boss else "生存 %d 秒  ·  "%int(s.time)+s.wave,200,608,17,INK)
-		var desc=Boss.hint(selected_level/5) if s.boss else "时间到后，从顶部飞出"
-		label(desc,200,642,14,MUTED)
-		label("通关    ·    无伤    ·    拾取 %d 个道具"%Medals.target(selected_level),200,670,12,MUTED)
+		var desc=s.plan.action if s.has("plan") else (Boss.hint(selected_level/5) if s.boss else "时间到后，从顶部飞出")
+		label(desc,200,642,15,INK)
+		var mask=Medals.mask_for(data,selected_level)
+		var goals=[]
+		for j in 3:
+			if not (mask&(1<<j)):goals.append(["通关","无伤","拾取 %d 件"%Medals.target(selected_level)][j])
+		label("三星已齐" if goals.is_empty() else "还差   "+"   ·   ".join(goals),200,670,12,MUTED)
 		action_btn(704,"进入第 %03d 关"%selected_level,"launch",SUN,INK)
 
 func _settings_ui():
@@ -795,7 +936,7 @@ const TONES=[SKY,RED,MINT,VIOLET,Color("c58400")]
 var focus_medal=-1
 
 func _last_page()->int:
-	return [4,Arena.ITEMS.size()/6-1,4,Patterns.WORD_PAGE][panel]
+	return [4,ceili(Arena.ITEMS.size()/6.)-1,4,Patterns.WORD_PAGE][panel]
 
 func _pager(pages):
 	if detail>0:round_btn(56,616,"back","prev")
@@ -864,6 +1005,7 @@ func _book_ui():
 			for i in 6:
 				var y=215+i*63
 				var id=detail*6+i
+				if id>=Arena.ITEMS.size():break
 				hit(Rect2(26,y-30,348,60),"try"+str(id))
 				Arena.Badge.tile(self,id,Vector2(49,y),21.0,1.0)
 				glyph("next",Vector2(359,y),.58,MUTED)
@@ -880,7 +1022,7 @@ func _book_ui():
 					glyph("lock",Vector2(x,y),.9,Color("b0b7c5"))
 				else:hit(Rect2(x-40,y-39,80,87),"face"+str(id))
 				label(Boss.title(id) if id*5<=data.cleared else "%03d"%[id*5],x,y+39,13,MUTED)
-		_pager(Arena.ITEMS.size()/6 if panel==1 else 5)
+		_pager(ceili(Arena.ITEMS.size()/6.) if panel==1 else 5)
 	for i in 4:
 		var x=59+94*i
 		var col=INK if panel==i else MUTED

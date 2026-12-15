@@ -1,7 +1,7 @@
 extends RefCounted
-## The 54 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
+## The 60 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
 ## Render the curves at the actual display scale once, then reuse the textures.
-const COUNT := 54
+const COUNT := 60
 # The collection proof displays all marks at three sizes in one draw. Retain
 # those texture references until the canvas has submitted its commands.
 const CACHE_LIMIT := COUNT * 4
@@ -289,6 +289,35 @@ static func _mark(id:int) -> String:
 			s += _path(GOLD,"M3.7 9.4L8.3 12.6L12 5.1L15.7 12.6L20.3 9.4L18.4 16.5H5.6Z")
 			s += _dot(HOT,12,13.1,2)
 			s += _line(INK,2.2,"M6.4 20H17.6")
+		54: # A hinged drafting compass following a blue arc.
+			s = _line(INK,2.9,"M12 2.1V5M5.8 19.8L12 5L18.3 19.8")
+			s += _line(BLUE,2.6,"M3.2 15.7Q12 21.8 20.8 15.7")
+			s += _dot(INK,12,6.1,4.1)+_dot(GOLD,12,6.1,1.9)
+			s += _path(INK,"M4.8 17.8L7.9 19L4.9 21.8ZM16.2 19L19.2 17.8L19.2 21.8Z")
+		55: # Double elastic, pulled back between notched posts.
+			s = _line(INK,3.9,"M4.6 6L6 13Q12 16 18 13L19.4 6M12 15V21.8")
+			s += _line(HOT,2.8,"M4.6 6L12 11L19.4 6")
+			s += _dot(AMBER,12,6,3.1)
+		56: # Paired loops and shears sharing a brass rivet.
+			s = _path(INK,"M6.2 2.1Q4.8 5.2 7.6 9.2L15.4 18.1L17.9 15.7Z")
+			s += _path(INK,"M17.8 2.1Q19.2 5.2 16.4 9.2L8.6 18.1L6.1 15.7Z")
+			for x in [6.6,17.4]:
+				s += _dot(HOT,x,17.2,4.6)+_dot(WHITE,x,17.2,2.)
+			s += _dot(AMBER,12,11.2,1.65)
+		57: # Tape spool and loose end, with a torn edge.
+			s = _path(INK,"M2.1 11A8.9 8.9 0 1 1 19.9 11Q19.9 14.5 17.8 16H22L20.8 18L19.6 17.3L18.5 20H10.8Q2.1 19.3 2.1 11Z")
+			s += _dot(AMBER,10.25,10.6,6.9)+_dot(INK,10.25,10.6,3.8)+_dot(WHITE,10.25,10.6,2.2)
+			s += _path(GOLD,"M11 16.7H20.5L18.3 19H11Z")
+		58: # A desktop hole punch, lever raised above a perforated sheet.
+			s = _path(INK,"M2 11L4.1 7.3L18 3Q20.4 3.1 20.5 6L6.5 11V16H21L19.8 19.5H4.2Z")
+			s += _path(BLUE,"M7.5 12H22V15.5H7.5Z")
+			for x in [10.2,14.7,19.2]:s += _dot(WHITE,x,13.8,1.25)
+			s += _dot(AMBER,5,9.3,1.7)
+		59: # Three folded stamps, 120 degrees apart.
+			for k in 3:
+				s += _rotate(_path([VIOLET,PINK,BLUE][k],"M12 0.6L18 5L16 10.1L12 13L7.9 10.1L6 5Z")
+					+ _path(WHITE,"M12 3.1L14.8 6.8L12 9.8L9.2 6.8Z"),k*120.)
+			s += _dot(INK,12,12,3.1)+_dot(AMBER,12,12,1.35)
 	return s
 
 

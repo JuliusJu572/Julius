@@ -58,6 +58,12 @@ const FACES=[
 	preload("res://emoji/1f98b.png"), # 🦋
 	preload("res://emoji/1f6a6.png"), # 🚦
 	preload("res://emoji/1f451.png"), # 👑
+	preload("res://emoji/1f913.png"),
+	preload("res://emoji/1f92a.png"),
+	preload("res://emoji/1f62c.png"),
+	preload("res://emoji/1f60c.png"),
+	preload("res://emoji/1f62e.png"),
+	preload("res://emoji/1f929.png"),
 ]
 const EDGE=Color("37394a")
 const LIFE=.72
@@ -97,16 +103,37 @@ static func tile(c:Node2D,id:int,p:Vector2,r:float,ratio:float):
 	_hex(c,p,r,ratio,hue,maxf(1.1,.148*r))
 	Icons.draw(c,id,p,r*.657)
 
+static func site(a,skip:=Vector2.INF)->Vector2:
+	var behind:Vector2=-Vector2.from_angle(a.angle)
+	var length:=84. if a.buffs.has(24) else 56.
+	for offset in [.6,-.6,1.42,-1.42]:
+		var q:Vector2=a.player+behind.rotated(offset)*length
+		if not Rect2(22,23,356,574).has_point(q) or q.distance_to(skip)<46:continue
+		if a.boss and a.boss.position.distance_to(q)<a.boss.radius+32:continue
+		if a.boss and a.boss.duel:
+			var duel=a.boss.duel
+			if duel.targets().any(func(p):return p.distance_to(q)<42):continue
+			if duel.busy() and Geometry2D.get_closest_point_to_segment(q,a.boss.position,duel.destination).distance_to(q)<34:continue
+		if a.items.any(func(it):return it.p.distance_to(q)<44):continue
+		var free:=true
+		var rect:=Rect2(q-Vector2(27,26),Vector2(54,52))
+		for d in a.dots:
+			if rect.has_point(d.p) or Geometry2D.get_closest_point_to_segment(q,d.p,d.p+d.v*.35*a.pressure).distance_squared_to(q)<38*38:
+				free=false
+				break
+		if free:return q
+	return Vector2.INF
+
 static func bubble(a):
 	var id:int=a.picked_id
 	var age:float=LIFE-a.picked_time
 	var pulse:=1.0
 	if a.view_motion:pulse=(.82+.18*smoothstep(0,.075,age)+.10*sin(PI*clampf(age/.16,0,1)))*(1-.58*smoothstep(.60,LIFE,age))
 	var alpha:=1.0-smoothstep(.59,LIFE,age)
-	var x:float=-1. if a.player.x>346 else 1.
-	var y:float=1. if a.player.y<68 else -1.
-	var extra:float=33. if a.buffs.has(24) else (14. if a.buffs.has(14) or a.buffs.has(33) or a.buffs.has(53) or a.shield else 0.)
-	var p:Vector2=(a.player+Vector2((24+extra*.55)*x,(32+extra+4*age)*y)).clamp(Vector2(21,23),Vector2(379,597))
+	var p=site(a)
+	if not p.is_finite():return
+	var x=signf(p.x-a.player.x)
+	var y=signf(p.y-a.player.y)
 	var color=Color(EDGE,alpha)
 	a.draw_set_transform(p,0,Vector2.ONE*pulse)
 	a.box(Rect2(-17,-16,34,32),Color(Color.WHITE,alpha),7,1,color)
@@ -116,7 +143,7 @@ static func bubble(a):
 	a.draw_texture_rect(FACES[id],Rect2(-13,-13,26,26),false,Color(Color.WHITE,alpha))
 	a.draw_set_transform(Vector2.ZERO)
 
-static func rail(c,a):
+static func rail(c,a,center:=756.):
 	var slots=[]
 	for id in a.durations:
 		if a.buffs.has(id):slots.append([id,a.buffs[id]/a.durations[id]])
@@ -124,8 +151,11 @@ static func rail(c,a):
 	for area in a.pools:
 		if area.kind==4:slots.append([4,area.t/2.])
 		if area.kind==7 and area.r>34:slots.append([7,area.t/3.])
+	if a.picked_id==23 and a.picked_time>0:
+		for id in a.children_ids:
+			if not a.durations.has(id):slots.append([id,a.picked_time/.72])
 	if slots.is_empty():return
 	var spacing=minf(35,330./slots.size())
 	for i in slots.size():
-		var at=Vector2(200+(i-(slots.size()-1)*.5)*spacing,748)
+		var at=Vector2(200+(i-(slots.size()-1)*.5)*spacing,center)
 		tile(c,slots[i][0],at,minf(13,spacing*.44),slots[i][1])

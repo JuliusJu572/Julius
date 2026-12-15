@@ -35,7 +35,25 @@ const PEAK := 3
 const BREATH := 4
 
 
-static func info(level: int) -> Dictionary:
+const Routes=preload("res://game/routes.gd")
+const Rules=preload("res://game/rules.gd")
+
+static func info(level:int)->Dictionary:
+	var s=legacy_info(level)
+	if level<=0 or not Rules.ROOMS:return s
+	var plan=Routes.ROOMS[level]
+	s.plan=plan
+	if s.boss:return s
+	s.time=float(plan.duration)
+	s.count=plan.events.size()
+	var names:=[]
+	for entry in plan.events:
+		var title=PATTERNS[entry[1]]
+		if title not in names:names.append(title)
+	s.wave=" · ".join(names)
+	return s
+
+static func legacy_info(level: int) -> Dictionary:
 	var k := clampi(level - 1, 0, ROOMS - 1)
 	var chapter := k / 15
 	var leg := k % 15 / LEG
@@ -55,6 +73,12 @@ static func info(level: int) -> Dictionary:
 
 
 static func pattern_for(stage: Dictionary, wave_no: int) -> int:
+	if stage.has("plan") and not stage.boss:
+		var i=posmod(wave_no-1,stage.count)
+		var weight=FULL
+		if i==0 or i==stage.count-1:weight=LIGHT
+		elif i==stage.count-2 and stage.room>=2 and stage.plan.level>3:weight=PEAK
+		return stage.plan.events[i][1]+GROUP*(weight+5*(stage.leg*4+stage.room))
 	# Keep calls allocation free. 0..16 remain valid standalone endless ids.
 	var n := 1 + (maxi(1,wave_no)-1) % int(stage.count)
 	var route: String = ROUTES[mini(stage.room, 3)]

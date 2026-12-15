@@ -153,6 +153,10 @@ func draw(a):
 			a.line(p,p-v*35,INK,9)
 			a.poly([p+v*11,p+side,p-v*6,p-side],INK)
 			a.disk(p,3,GOLD)
+			if w.kind==34:
+				for sign_x in [-1,1]:
+					var tip:Vector2=p+side*sign_x*2.7
+					a.path([tip-side*sign_x+v*6,tip,tip-side*sign_x-v*6],INK,2.)
 			continue
 		_draw_crest(a, p, v, h, w.kind == 30, w.age)
 	if bonus_t>0:
@@ -168,7 +172,8 @@ func draw(a):
 			var n=fan_center.direction_to(p).orthogonal()*10
 			a.poly([fan_center,p+n,p+v*5,p-n],Color(ORANGE if j%2==0 else GOLD,1-j*.15))
 		a.line(fan_center,tip,INK,3)
-		a.disk(tip,6,GOLD)
+		a.disk(tip,8.5,GOLD)
+		a.ring(tip,9,INK,1.6)
 	if not fans.is_empty():
 		a.disk(fan_center,13,INK)
 		a.disk(fan_center,7,GOLD)

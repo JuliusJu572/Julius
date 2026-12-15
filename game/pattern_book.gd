@@ -12,9 +12,10 @@ static func stamp(c,id:int,p:Vector2,span:float=18,density:=1):
 		var e=E.new()
 		e.pattern=id
 		e.density=density
-		e.previous_gap=PI*.55
+		e.previous_gap=PI*.5 if id>=E.Paths.FIRST else PI*.55
 		var dots=PackedVector2Array()
-		if id==E.Shape.WORDS:dots=Words.pixels("H")
+		if id>=E.Paths.QUEUE:dots=E.Paths.stamp(id,density)
+		elif id==E.Shape.WORDS:dots=Words.pixels("H")
 		elif id==E.Shape.SPIRAL:
 			var samples=20+density*6
 			for i in samples:dots.append(Vector2.from_angle(i*TAU*1.37/samples)*(.15+i*.9/samples))
@@ -78,7 +79,13 @@ static func options(c,e):
 				c.disk(Vector2(200,263+72*i)+q*step,step*.39,COLS[(i+letter)%COLS.size()])
 	else:
 		stamp(c,e.practice,Vector2(200,298),67,e.density)
-	c.label("点按切换，滑动起飞",200,410,13,c.MUTED)
+	var hint:=""
+	if e.practice==E.Shape.GAP:
+		E.gap_mark(c,Vector2(200,298),PI*.55,e.density)
+		hint="青色箭头指向下一圈的开口"
+	elif e.practice>=E.Paths.FIRST: hint=E.Paths.ROWS[e.practice-E.Paths.FIRST][7]
+	if not hint.is_empty():c.label(hint,200,392,14,c.INK)
+	c.label("点按切换，滑动起飞",200,414,12,c.MUTED)
 	for i in 2:
 		var x=130+i*140
 		var color=c.SKY if i==0 else Color("148a68")
