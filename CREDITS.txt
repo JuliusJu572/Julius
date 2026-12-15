@@ -1,0 +1,21 @@
+Julius • 2026 Julius contributors
+
+Game code and documentation — MIT (see LICENSE).
+Original icon and procedural artwork — CC BY 4.0, Julius contributors.
+https://creativecommons.org/licenses/by/4.0/
+
+Godot Engine — https://godotengine.org/license/
+Copyright (c) 2014-present Godot Engine contributors.
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+MIT, same terms as LICENSE. Engine components and notices are available via
+Engine.get_license_text(), Engine.get_copyright_info() and Engine.get_license_info().
+
+Noto Emoji PNGs — Google, Apache 2.0. See emoji/LICENSE*.
+Outfit and a subset of Noto Sans SC — SIL OFL 1.1. See fonts/*-OFL.txt.
+
+Music adapted from historical public-domain scores.
+Scott Joplin, The Entertainer, 1902, John Stark & Son (plate 10-4).
+Edvard Grieg, In the Hall of the Mountain King, Peer Gynt Suite I, Op. 46,
+piano version, Peters edition ca. 1910 (plate 9563).
+Project audio renders and effects — CC0 1.0, see docs/audio.md.
+https://creativecommons.org/publicdomain/zero/1.0/

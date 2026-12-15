@@ -1,0 +1,17 @@
+.godot/
+.import/
+builds/
+android/
+ios/
+.DS_Store
+*.apk
+*.ipa
+*.aab
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.pem
+*.key
+.env*
+export_credentials.cfg

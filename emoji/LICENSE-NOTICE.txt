@@ -1,0 +1,6 @@
+These are the original unmodified 128px Noto Emoji PNG assets from
+https://github.com/googlefonts/noto-emoji/tree/v2.047/png/128
+Each <codepoint>.png corresponds to emoji_u<codepoint>.png in that directory.
+Copyright 2013 Google, Inc. All rights reserved.
+The image assets are licensed under the Apache License, Version 2.0.
+See LICENSE-APACHE.txt. The upstream root OFL for fonts is also preserved.

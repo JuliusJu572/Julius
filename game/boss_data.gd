@@ -1,0 +1,55 @@
+extends RefCounted
+## Exact Unicode glyphs from Noto Emoji v2.047. Indices match the 51 encounters.
+const FACES := [
+	["气鼓鼓", "红线定住后横移，等它冲过头。", preload("res://emoji/1f621.png")], # 😡
+	["瞌睡虫", "睡着时吸气，醒来吐出一圈泡泡。", preload("res://emoji/1f634.png")], # 😴
+	["笑出眼泪", "两串泪珠会往外甩，从中间穿过。", preload("res://emoji/1f602.png")], # 😂
+	["急件兔", "红线出现后，它会连续折返。", preload("res://emoji/1f430.png")], # 🐰
+	["风火轮", "直线冲刺后，会往两边溅出火星。", preload("res://emoji/1f92f.png")], # 🤯
+	["追风客", "它瞄准你的前方，急转骗过它。", preload("res://emoji/1f60e.png")], # 😎
+	["陀螺", "旋转的三束弹流之间有空隙。", preload("res://emoji/1f635.png")], # 😵
+	["日光浴", "两轮日芒前后错开，跟着缺口走。", preload("res://emoji/1f31e.png")], # 🌞
+	["弯月", "月牙两翼会反弹，避开墙边。", preload("res://emoji/1f31d.png")], # 🌝
+	["双生芽", "两侧的芽会同时瞄准你。", preload("res://emoji/1f331.png")], # 🌱
+	["泡泡糖", "两团泡泡先后绽放，别站在交点。", preload("res://emoji/1f973.png")], # 🥳
+	["复写纸", "虚影会重复刚才的扇形攻击。", preload("res://emoji/1f46f.png")], # 👯
+	["小磁铁", "外圈追踪球夹向中心，先带往一边。", preload("res://emoji/1f9f2.png")], # 🧲
+	["风箱", "两侧气流相向吹来，别贴在边缘。", preload("res://emoji/1f624.png")], # 😤
+	["奇点", "四面往中心收拢，在合围前离开。", preload("res://emoji/1f300.png")], # 🌀
+	["大哭", "眼泪会洒成两道雨幕。", preload("res://emoji/1f62d.png")], # 😭
+	["霹雳", "它会标记三条竖列，避开落点。", preload("res://emoji/26a1.png")], # ⚡
+	["雪团", "雪会斜着飘，沿着落雪方向移动。", preload("res://emoji/26c4.png")], # ⛄
+	["照镜子", "左右两端同时发出镜像扇面。", preload("res://emoji/1f913.png")], # 🤓
+	["眨眼星", "亮起的一侧先出手，另一侧随后。", preload("res://emoji/1f609.png")], # 😉
+	["反方向", "下方的倒影也会向你发射。", preload("res://emoji/1f643.png")], # 🙃
+	["红绿灯", "交替的横向车流之间有通道。", preload("res://emoji/1f6a6.png")], # 🚦
+	["小列车", "长串彩球经过后再横穿。", preload("res://emoji/1f682.png")], # 🚂
+	["隧道口", "上下两道闸同时靠近，找共同缺口。", preload("res://emoji/1f62c.png")], # 😬
+	["冰棱", "冰棱会沿墙反弹，预留折返空间。", preload("res://emoji/1f9ca.png")], # 🧊
+	["滴答", "指针每次转一格，跟着空档走。", preload("res://emoji/23f0.png")], # ⏰
+	["冻住啦", "慢球后面藏着快球，别急着回头。", preload("res://emoji/1f976.png")], # 🥶
+	["曲别针", "上下两排有不同缺口，分两次穿过。", preload("res://emoji/1f910.png")], # 🤐
+	["折角", "两侧角落先后扫射，注意对角线。", preload("res://emoji/1f608.png")], # 😈
+	["夹心", "从左右合拢的两排之间找出口。", preload("res://emoji/1f96a.png")], # 🥪
+	["发烧友", "两次心跳各射出一片爱心。", preload("res://emoji/1f60d.png")], # 😍
+	["礼花", "礼花从两边绽开，留意反弹的纸屑。", preload("res://emoji/1f929.png")], # 🤩
+	["蝴蝶结", "两翼同时展开后，会向中央补一束。", preload("res://emoji/1f98b.png")], # 🦋
+	["新月", "黑月会遮住一段弹幕，那就是出口。", preload("res://emoji/1f31a.png")], # 🌚
+	["独眼", "它记住你刚才的位置，注视结束就走。", preload("res://emoji/1f441.png")], # 👁
+	["幽灵", "留意浮现的虚影，它也会放出追踪球。", preload("res://emoji/1f47b.png")], # 👻
+	["调色盘", "三种颜色从不同方向接连涌来。", preload("res://emoji/1f92a.png")], # 🤪
+	["蛇形线", "弹流来回摆动，趁它回头时穿过。", preload("res://emoji/1f40d.png")], # 🐍
+	["逆风筝", "先让过斜向冲刺，再躲追踪球。", preload("res://emoji/1f616.png")], # 😖
+	["老照片", "它从上次瞄准的位置发出一圈回忆。", preload("res://emoji/1f60c.png")], # 😌
+	["脚印", "最近三处停留的位置会依次开花。", preload("res://emoji/1f431.png")], # 🐱
+	["归航", "看准两段航线，第二段冲向旧位置。", preload("res://emoji/1fae1.png")], # 🫡
+	["错行", "雨幕的空隙横移半格，贴着缺口走。", preload("res://emoji/1f916.png")], # 🤖
+	["倒放", "四角的慢弹之后，中心会向外爆开。", preload("res://emoji/1f62e.png")], # 😮
+	["乱码", "破碎的旋转弹幕会突然换向。", preload("res://emoji/1f47e.png")], # 👾
+	["失眠", "泡泡从两边汇入，还有一束正面追击。", preload("res://emoji/1f971.png")], # 🥱
+	["梦魇", "引开追踪球，准备躲开长距离冲撞。", preload("res://emoji/1f47f.png")], # 👿
+	["纸王冠", "交错的王冠尖齿会弹回来。", preload("res://emoji/1f451.png")], # 👑
+	["初次见面", "熟悉的冲刺之后还有一圈回声。", preload("res://emoji/1f604.png")], # 😄
+	["晚安", "星阵先收拢，再从中心展开。", preload("res://emoji/1f97a.png")], # 🥺
+	["Julius", "它记得你的轨迹，给自己留条回来的路。", preload("res://emoji/1f642.png")], # 🙂
+]

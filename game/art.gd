@@ -1,0 +1,139 @@
+extends Node2D
+## Shared, resolution-independent paper and ink drawing primitives.
+
+const INK := Color("202537")
+const PAPER := Color.WHITE
+const MUTED := Color("646b79")
+const RULE := Color("dcdedc")
+const RED := Color("ff593f")
+const SUN := Color("ffbf28")
+const SKY := Color("356cff")
+const MINT := Color("11b98a")
+const VIOLET := Color("965aef")
+const PINK := Color("f85291")
+const PALETTE := [RED, SKY, MINT, SUN, VIOLET, PINK]
+const LIVERY := [Color("d03260"), MINT, SUN, Color("ff763d"), VIOLET, SKY, PINK, Color("5c6285")]
+const LATIN := preload("res://fonts/Outfit.ttf")
+const CJK := preload("res://fonts/JuliusSC.ttf")
+var font: FontVariation
+var heavy: FontVariation
+
+func prepare_art():
+	font = FontVariation.new()
+	font.base_font = LATIN
+	font.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 620.0 }
+	font.fallbacks = [CJK]
+	heavy = FontVariation.new()
+	heavy.base_font = LATIN
+	heavy.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 900.0 }
+	heavy.fallbacks = [CJK]
+
+func label(s:String,x:float,y:float,sz:int,col:=INK,align:=0,strong:=false,w:=395.0):
+	var f = heavy if strong else font
+	var width = f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+	while width > w and sz>8:
+		sz -= 1
+		width = f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+	var dx = 0 if align==-1 else (width if align==1 else width/2.0)
+	draw_string(f,Vector2(x-dx,y+(f.get_ascent(sz)-f.get_descent(sz))*0.5),s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,col)
+
+func box(r:Rect2,col:Color,rad:=12,stroke:=0,edge:=INK):
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(rad)
+	sb.set_border_width_all(stroke)
+	sb.border_color=edge
+	sb.corner_detail=12
+	draw_style_box(sb,r)
+
+func line(a:Vector2,b:Vector2,c:=INK,width:=2.0):
+	draw_line(a,b,c,width,true)
+
+func disk(p:Vector2,r:float,c:Color):
+	draw_circle(p,r,c,true,-1,true)
+
+func ring(p:Vector2,r:float,c:Color,w:=2.0):
+	draw_arc(p,r,0,TAU,48,c,w,true)
+
+func path(points:Array,c:Color,w:=2.0):
+	draw_polyline(PackedVector2Array(points),c,w,true)
+
+func poly(points:Array,c:Color):
+	draw_colored_polygon(PackedVector2Array(points),c)
+
+func regular(n:int,r:float,offset:float = -PI/2)->PackedVector2Array:
+	var pts = PackedVector2Array()
+	for i in n: pts.append(Vector2.from_angle(offset+i*TAU/n)*r)
+	return pts
+
+func sparkle(p:Vector2,r:float,c:Color):
+	var pts = []
+	for i in 8: pts.append(p+Vector2.from_angle(PI*i/4.0)*r*(0.29 if i%2 else 1.0))
+	poly(pts,c)
+
+func plane(p:Vector2,size:float,angle:float,id:int):
+	var col:Color=LIVERY[id]
+	var half=[.77,.72,.64,.8,.83,.88,.79,.86][id]
+	var tip=Vector2(1.25,0)
+	var tail=Vector2(-.52,0)
+	draw_set_transform(p,angle,Vector2.ONE*size)
+	poly([tip,Vector2(-.86,-half),tail],INK)
+	poly([tip,tail,Vector2(-.86,half)],Color("405471") if id==0 else col)
+	poly([Vector2(.25,0),Vector2(-.74,-.21),tail,Vector2(-.74,.21)],col)
+	draw_set_transform(Vector2.ZERO)
+
+func glyph(kind:String,p:Vector2,sc:=1.0,c:=INK):
+	draw_set_transform(p,0,Vector2.ONE*sc)
+	var o = Vector2.ZERO
+	match kind:
+		"back","next","down","up":
+			var a = {"next":0,"back":PI,"down":PI/2,"up":-PI/2}[kind]
+			path([Vector2(-4,-7).rotated(a),Vector2(3,0).rotated(a),Vector2(-4,7).rotated(a)],c,2.6)
+		"settings":
+			for i in 3:
+				var y = -8+i*8
+				line(Vector2(-10,y),Vector2(10,y),c,2)
+				disk(Vector2(4 if i==1 else -4,y),3.6,c)
+		"log":
+			for i in 3:
+				box(Rect2(-10+7*i,[0,-9,-4][i],5,[9,18,13][i]),c,2)
+		"coin":
+			disk(o,10,SUN)
+			ring(o,6.0,Color("e9a10e"),1.45)
+		"endless":
+			var pts = []
+			for i in 65:
+				var a = TAU*i/64
+				pts.append(Vector2(13*cos(a),7*sin(2*a)))
+			path(pts,c,3.4)
+		"flag":
+			line(Vector2(-8,11),Vector2(-8,-11),c,2.6)
+			poly([Vector2(-7,-11),Vector2(12,-6),Vector2(-7,1)],c)
+		"pause":
+			for x in [-5,2]: box(Rect2(x,-7,3,14),c,1)
+		"lock":
+			ring(Vector2(0,-3),5,c,2.4)
+			box(Rect2(-8,-1,16,10),c,2)
+		"grid":
+			for i in 4: box(Rect2(-9+(i%2)*11,-9+floori(i/2.0)*11,7,7),c,2)
+		"tick":
+			path([Vector2(-8,0),Vector2(-2,6),Vector2(9,-7)],c,2.6)
+		"retry":
+			draw_arc(o,9,-1,PI*1.45,30,c,2.5,true)
+			poly([Vector2(-4,-14),Vector2(3,-9),Vector2(-4,-4)],c)
+		"home":
+			poly([Vector2(0,-11),Vector2(-10,-2),Vector2(-8,-2),Vector2(-8,9),Vector2(8,9),Vector2(8,-2),Vector2(10,-2)],c)
+	draw_set_transform(Vector2.ZERO)
+
+static func clock_text(t:float)->String:
+	return "%02d:%02d.%02d"%[int(t/60),int(t)%60,int(t*100)%100]
+
+func splat(p:Vector2,r:float,col:Color,seed_value:int):
+	var pts=PackedVector2Array()
+	for i in 20:
+		var extent=r*(.86+sin(i*seed_value*2.7+i*3.9)*.32)
+		pts.append(p+Vector2.from_angle(TAU*i/20)*extent)
+	draw_colored_polygon(pts,col)
+	for i in 4:
+		var dir=Vector2.from_angle(4*i+seed_value)
+		disk(p+dir*r*(1.46+i*.15),r*(.22-.031*i),col)
