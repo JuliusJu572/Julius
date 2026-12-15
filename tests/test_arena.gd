@@ -45,6 +45,7 @@ func _test_pickups() -> void:
 		arena.add_dot(arena.player + Vector2.RIGHT * 52, Vector2.ZERO, 0, 5.5)
 		arena._spawn_item(id, arena.player)
 		arena.step(TICK)
+		_check(arena.message_t<=0, "no pickup caption %d" % id)
 		_check(found == [id] and arena.items.is_empty(), "missing or double pickup %d" % id)
 		_check(arena.coins == (12 if id == 32 else 1), "pickup reward %d" % id)
 		match id:
@@ -110,7 +111,7 @@ func _test_collisions() -> void:
 
 func _test_drag() -> void:
 	var arena := _empty()
-	_check(arena.relative and arena.sensitivity == 1.0, "default one-to-one relative control")
+	_check(arena.relative and arena.sensitivity == 1.4, "default 1.4 relative control")
 	var start: Vector2 = arena.player
 	var finger := Vector2(82, 460)
 	arena.begin_drag(finger)
@@ -119,9 +120,10 @@ func _test_drag() -> void:
 	for delta in [Vector2(2, 3), Vector2(76, -42), Vector2(-31, 19)]:
 		finger += delta
 		arena.drag_to(finger, delta)
-		arena.step(TICK)
-		start += delta
-		_check(arena.player.is_equal_approx(start), "follow both fast and slow drags without a speed cap")
+		for tick in range(1,4):
+			arena.step(TICK)
+			_check(arena.player.distance_to(start+delta*(1.4*tick/3.0))<.001, "three equal increments without a speed cap")
+		start += delta*1.4
 	arena.end_drag()
 	arena.step(TICK)
 	_check(arena.player.is_equal_approx(start), "stop as soon as drag ends")
@@ -145,15 +147,15 @@ func _test_flick() -> void:
 		elif scenario == "pickup":
 			arena._spawn_item(12, start + delta * .5)
 		arena.begin_drag(finger)
-		arena.drag_to(finger + delta, delta)
+		arena.drag_to(finger + delta/1.4, delta/1.4)
 		arena.end_drag()
-		arena.step(TICK)
+		for tick in 3: arena.step(TICK)
 		if scenario == "dot":
 			_check(arena.done, "flick through an enemy must hit it")
 		else:
-			_check(arena.player == start + delta, "preserve last movement event on release")
+			_check(arena.player.is_equal_approx(start + delta), "preserve last movement event on release")
 			arena.step(TICK)
-			_check(arena.player == start + delta, "no coasting on release")
+			_check(arena.player.is_equal_approx(start + delta), "no coasting on release")
 			if scenario == "pickup":
 				_check(arena.shield == 1 and arena.items.is_empty(), "flick must collect crossed item")
 		arena.free()
@@ -164,11 +166,12 @@ func _test_flick() -> void:
 	var origin: Vector2 = corner.player
 	corner.add_dot(origin + Vector2(60, -60), Vector2.ZERO, 0, 5.0)
 	corner._spawn_item(12, origin + Vector2(0, -120))
+	corner.sensitivity=1.0
 	corner.begin_drag(finger)
 	corner.drag_to(finger + Vector2(0, -120), Vector2(0, -120))
 	corner.drag_to(finger + Vector2(120, -120), Vector2(120, 0))
 	corner.end_drag()
-	corner.step(TICK)
+	for tick in 3: corner.step(TICK)
 	_check(not corner.done and corner.shield == 1 and corner.dots.size() == 1, "preserve curved path")
 	corner.free()
 
@@ -182,7 +185,7 @@ func _test_flick() -> void:
 		ordered.begin_drag(finger)
 		ordered.drag_to(finger + delta, delta)
 		ordered.end_drag()
-		ordered.step(TICK)
+		for tick in 3: ordered.step(TICK)
 		_check(ordered.done != shield_first, "collect and collide in traversal order")
 		ordered.free()
 
@@ -190,6 +193,7 @@ func _test_flick() -> void:
 func _test_endless() -> void:
 	var arena := _empty()
 	arena.previous_best = 1.2
+	arena.view_motion = false # Check the simulation clock with hitstop disabled.
 	arena.safe = 500.0
 	for frame in 310 * 15:
 		arena.step(1.0 / 15)
@@ -225,6 +229,7 @@ func _test_campaign() -> void:
 			if arena.exit_open or arena.done:
 				break
 		_check(arena.exit_open and not arena.done, "manual exit %d" % level)
+		_check(arena.elapsed>=arena.stage.time,"gate timer %d" % level)
 		if fighting:
 			_check(arena.boss == null, "boss defeated before leaving %d" % level)
 		else:

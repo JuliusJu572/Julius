@@ -1,9 +1,9 @@
 extends RefCounted
 ## Impact graphics use the same center, extent and lifetime as Arena.
-## Keep the collision plane above this layer. Tiny flecks describe the edge.
+## Keep the collision plane above this layer. The mark floats off the page.
 
-const VERMILION := Color("f23831")
-const SHELL := Color("ffeda9")
+const VERMILION := Color("ee4832")
+const SHELL := Color("ffec91")
 const ULTRA := Color("1348e2")
 const ARC := Color("00caff")
 const LEMON := Color("ffde44")
@@ -60,35 +60,21 @@ static func _emblem(c: Node2D, p: Vector2, size: float, lean: float, tint: Color
 	c.draw_set_transform(Vector2.ZERO)
 
 
+static func pulse(age: float) -> float:
+	if age>=2.4: return 0.0
+	var u := fmod(age,.8)
+	return lerpf(.16,1.0,1-pow(1-minf(1,u/.4),3)) if u<.4 else 1-.84*smoothstep(.4,.8,u)
+
+
 static func blast(canvas: Node2D, center: Vector2, extent: float, elapsed: float) -> void:
-	var t := clampf(elapsed / .40, 0.0, 1.0)
-	if t >= .99 or extent <= 0.0: return
-	# Gather into a small mark, open rapidly, and let the paint underneath
-	# come through while the symbol hangs for a few more frames.
-	var open := 1.0 - pow(1.0 - clampf((t-.075)/.57,0,1), 3)
-	var r := extent * (.17 - .055 * smoothstep(0,.08,t) + .885 * open)
-	var hold := 1.0 - smoothstep(.46,.97,t)
-	var scarlet := Color(VERMILION, hold * .93)
-	_disc(canvas, center, r, scarlet)
-	if t > .08:
-		for i in 13:
-			var v := Vector2.from_angle(i * TAU/13.0 + .135 * sin(i*4.7))
-			var across := v.orthogonal()
-			var span := (9.0 + i%4 * 3.5) * (1.0 - smoothstep(.31,.77,t))
-			if span < .6: break
-			var base := center + v * (r + 4 + i%3 * 3.0)
-			if base.y < span+4 or base.y > 616-span:continue
-			var tint := Color(VERMILION if i%3 else Color("ffa527"),hold)
-			canvas.draw_colored_polygon(PackedVector2Array([
-				base - across * span * .14, base + v * span + across * 3, base + across * span * .14
-			]),tint)
-	# A small overshoot makes the tangential tip-in feel like a rubber stamp.
-	var snap := sin(clampf((t-.14)/.48,0,1)*PI)
-	var size := extent * (.0021 + .0068 * open) * (1 + .12 * snap)
-	var pos := center
-	pos.x = clampf(pos.x, 47 * size, 400 - 47 * size)
-	pos.y = clampf(pos.y, 58 * size, 620 - 58 * size)
-	_emblem(canvas,pos,size,-.24*(1-open)+.052*snap,Color(SHELL,1-smoothstep(.53,.97,t)))
+	if elapsed>=3 or extent<=0: return
+	if elapsed<2.4:
+		_disc(canvas, center, extent*pulse(elapsed), Color(VERMILION,.96))
+	var size := extent * (.0042 + .0084*smoothstep(0,.14,elapsed))
+	var pos := center + Vector2.UP * extent * (.85*smoothstep(0,2.5,elapsed)-.04)
+	pos.x = clampf(pos.x, 46 * size, 400 - 46 * size)
+	pos.y = clampf(pos.y, 55 * size, 620 - 55 * size)
+	_emblem(canvas,pos,size,0,Color(SHELL,.8*(1-elapsed/3.0)))
 
 
 # Each ray runs from edge to edge. Two layers slide in opposite directions,

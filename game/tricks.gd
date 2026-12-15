@@ -1,9 +1,9 @@
 extends RefCounted
 ## Six timed spatial pickups. The arena owns collision, motion and time.
 ## Use world-space segments for both rendering and clearing.
-const DURATION = [5.0,5.2,3.4,5.0,2.2,5.5]
+const DURATION = [5.1,5.2,3.4,5.0,2.2,5.5]
 const GOLD = Color("ffbc04")
-const PROTECTED=62.0
+const PROTECTED=52.0
 var post=Vector2.ZERO
 var bearing=0.0
 var cadence=0.0
@@ -26,7 +26,7 @@ func activate(id:int,p:Vector2,heading:float):
 		24:
 			post=p
 			bearing=heading
-			cadence=0
+			cadence=.8
 			boss_cd=0
 			rounds.clear()
 		27:
@@ -56,9 +56,9 @@ func step(a,dt:float):
 		cadence-=dt
 		boss_cd-=dt
 		if cadence<=0:
-			cadence+=.032
+			cadence+=.05
 			var v=Vector2.from_angle(bearing)
-			rounds.append([post+v*62,v])
+			rounds.append([post+v*PROTECTED,v])
 	for i in range(rounds.size()-1,-1,-1):
 		var shot=rounds[i]
 		shot[0]+=shot[1]*dt*490
@@ -96,7 +96,6 @@ func warp(a)->bool:
 			a.safe=maxf(a.safe,.4)
 			a.burst(a.player,54,a.VIOLET)
 			a.sound.emit("warp")
-			a.announce("传送成功",.65)
 			portal_flash=.32
 			cd=.48
 			armed=false
@@ -126,13 +125,13 @@ func clears(a,p:Vector2,r:float)->bool:
 	return false
 
 func draw(a):
-	if a.buffs.has(25):a.plane(opposite(a.player),21,PI-a.angle,4)
+	if a.buffs.has(25):a.plane(opposite(a.player),a.AIRFRAME,PI-a.display_angle,4)
 	if a.buffs.has(27):_draw_gates(a)
 	if a.buffs.has(24):_draw_post(a)
 	for row in rounds:
 		a.draw_set_transform(row[0],row[1].angle())
 		for j in 3:
-			a.draw_rect(Rect2(-5.8,j*13-18.6,11.6,11.2),GOLD if j!=1 else Color("ff9712"))
+			a.draw_rect(Rect2(-6.8,j*11-15.3,13.6,8.6),Color("ffcf09") if j!=1 else GOLD)
 	a.draw_set_transform(Vector2.ZERO)
 	if a.buffs.has(28) and outline>0:a.ring(anchor,outline,a.PINK,4)
 	if a.buffs.has(29):
@@ -148,30 +147,30 @@ func _draw_post(a):
 	var left:float=a.buffs[24]
 	var remaining=clampf(left/post_duration,0,1)
 	var pulse=.5+.5*sin(spin_time*8.0)
-	a.disk(post,PROTECTED,Color(GOLD,.11+.04*pulse))
+	a.disk(post,PROTECTED,Color(GOLD,.045+.035*pulse))
+	if cadence>.05:
+		a.draw_arc(post,40,-PI/2,TAU*(1-cadence/.80)-PI/2,60,GOLD,2,true)
 	a.ring(post,PROTECTED,Color(GOLD,.4),1.3)
 	a.draw_arc(post,PROTECTED,-PI/2,TAU*remaining-PI/2,72,GOLD,3.5,true)
 	# Fixed feet and a rotating head distinguish the shelter from a carried item.
 	for i in 3:
 		var v=Vector2.from_angle(PI/2+i*TAU/3)
-		var side=v.orthogonal()*7.5
-		a.poly([post+v*24-side,post+v*36-side,post+v*43,post+v*36+side,post+v*24+side],a.INK)
-	a.disk(post,27,a.INK)
-	a.disk(post,23.5,Color("edf0f4"))
-	a.draw_set_transform(post,bearing,Vector2.ONE*1.54)
+		var side=v.orthogonal()*8.6
+		a.poly([post+v*23-side,post+v*38,post+v*23+side],Color("b93636"))
+	a.disk(post,21,Color("5d5960"))
+	a.disk(post,18.5,Color("ffda53"))
+	a.draw_set_transform(post,bearing,Vector2.ONE*1.29)
 	a.draw_rect(Rect2(9,-11,20,22),a.INK)
 	a.draw_rect(Rect2(10,-9.5,18,19),Color("c9ced6"))
 	a.draw_rect(Rect2(24,-11,10,22),a.INK)
 	for i in 3:
 		var y=-10+i*7
 		a.poly([Vector2(25,y),Vector2(33,y+3),Vector2(33,y+6.8),Vector2(25,y+3.8)],GOLD)
-	if cadence>.021:
+	if cadence>.030 and cadence<=.05:
 		for j in [-1,0,1]:
 			a.poly([Vector2(34,6*j-2),Vector2(42,6*j),Vector2(34,6*j+2)],GOLD)
 	a.draw_set_transform(Vector2.ZERO)
-	a.disk(post,9.8,GOLD)
-	a.ring(post,10,a.INK,1.8)
-	a.disk(post,4,a.INK)
+	a.disk(post,13.5,Color.WHITE)
 
 func _draw_gates(a):
 	var dir:Vector2=portals[0].direction_to(portals[1])

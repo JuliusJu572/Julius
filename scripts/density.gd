@@ -19,13 +19,14 @@ func main():
 			var pilot=Pilot.new()
 			var finger=Pilot.HOME
 			var bins=[[],[],[],[]]
+			var warnings=[[],[],[],[]]
 
 			a.begin_drag(finger)
 			for tick in 90*60:
 				if not hit_test and a.shield<1:a.shield=1
 				if tick%Pilot.REACTION==0:pilot.wish=pilot._choose(a)
 				pilot.velocity=pilot.velocity.move_toward(pilot.wish,Pilot.ACCELERATION*Pilot.STEP)
-				var delta=pilot.velocity*Pilot.STEP
+				var delta=pilot.velocity*Pilot.STEP/a.sensitivity
 				if not Rect2(0,0,400,620).has_point(finger+delta):
 					a.end_drag()
 					finger=Pilot.HOME
@@ -35,15 +36,19 @@ func main():
 				a.step(Pilot.STEP)
 				if tick%30==0:
 					var count=0
+					var warm=0
 					for dot in a.dots:
-						if Rect2(0,0,400,620).has_point(dot.p):count+=1
+						if Rect2(0,0,400,620).has_point(dot.p):
+							count+=1
+							if dot.warm>0:warm+=1
 					var bin=0 if tick<900 else (1 if tick<2700 else (2 if tick<4500 else 3))
 					bins[bin].append(count)
+					warnings[bin].append(warm)
 					if not hit_test:
 						total[bin]+=count
 						samples[bin]+=1
 				if a.done:break
-			report.append({"seed":rs,"real":hit_test,"life":a.elapsed,"kills":a.kills,"hits":a.hits,"counts":bins})
+			report.append({"seed":rs,"real":hit_test,"life":a.elapsed,"kills":a.kills,"hits":a.hits,"counts":bins,"warming":warnings})
 			a.free()
 	for i in 4:
 		print(["0–15","15–45","45–75","75–90"][i],"s (protected), mean %.1f, n=%d"%[float(total[i])/samples[i],samples[i]])

@@ -24,8 +24,8 @@ const ACCENTS := [
 	[6, 12, 13],  # two successive crossings
 	[0, 10, 15],  # reprise the opening, bloom, then weave
 ]
-# A is the chapter and B is its accent. Every room lasts long enough for
-# its first six beats, even in the introduction.
+# A is the chapter and B is its accent. Short rooms can end mid-cycle.
+# Longer rooms wrap around to the opening beat.
 const ROUTES := ["AAABAAABAAAB", "AABAABAAABAA", "ABAABAABAABA", "ABBABABAABAB"]
 const CENTER := Vector2(200, 310)
 const GROUP := 32
@@ -42,21 +42,21 @@ static func info(level: int) -> Dictionary:
 	var room := k % LEG
 	var accent: int = ACCENTS[chapter][leg]
 	var count := 6 + chapter / 4 + int(leg == 2) + int(room >= 2)
-	# Announce the last, light formation at 56 seconds. Its 0.95 s warning
-	# completes before the gate opens, including at the test rate of 15 Hz.
+	var duration := mini(60,20 + level/2)
+	var period := maxf(2,7-.5*(level/20))
 	return {
 		"chapter": chapter, "leg": leg, "room": room, "name": NAMES[chapter],
 		"boss": level > 0 and room == 4, "pattern": chapter, "accent": accent,
 		"wave": PATTERNS[chapter] + " · " + PATTERNS[accent],
-		"count": count, "period": 56.0 / count if level > 0 else 10.6,
+		"count": count, "period": period if level > 0 else 10.6,
 		"difficulty": minf(1.0, chapter * .045 + leg * .056 + room * .047),
-		"seed": (level + 1) * 73129, "time": 60.0
+		"seed": (level + 1) * 73129, "time": float(duration) if level else 60.0
 	}
 
 
 static func pattern_for(stage: Dictionary, wave_no: int) -> int:
 	# Keep calls allocation free. 0..16 remain valid standalone endless ids.
-	var n := clampi(wave_no, 1, stage.count)
+	var n := 1 + (maxi(1,wave_no)-1) % int(stage.count)
 	var route: String = ROUTES[mini(stage.room, 3)]
 	var motif: int = stage.pattern if route[n - 1] == "A" else stage.accent
 	var weight := FULL

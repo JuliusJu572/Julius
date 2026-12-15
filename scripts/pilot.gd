@@ -41,6 +41,7 @@ func _choose(a: Arena) -> Vector2:
 	var margins := PackedFloat32Array()
 	if a.safe < LOOK and not a.buffs.has(14):
 		for dot in a.dots:
+			if dot.warm>LOOK: continue
 			var p: Vector2 = dot.p
 			if start.distance_squared_to(p) > 180.0 * 180.0:
 				continue
@@ -49,7 +50,7 @@ func _choose(a: Arena) -> Vector2:
 			if a.buffs.has(20): motion *= -1.0
 			if a.buffs.has(13): motion *= .45
 			arriving.append(p + motion)
-			margins.append(a.hit_radius + dot.r)
+			margins.append(a.hit_radius + dot.core)
 	var cue := false
 	var dash_from := Vector2.ZERO
 	var dash_to := Vector2.ZERO
@@ -65,7 +66,7 @@ func _choose(a: Arena) -> Vector2:
 	var best := -INF
 	var selected := Vector2.ZERO
 	for v in directions:
-		var predicted := (start + velocity * .045 + v * (LOOK - .045)).clamp(MIN_POINT, MAX_POINT)
+		var predicted := (start + velocity * .065 + v * (LOOK - .065)).clamp(MIN_POINT, MAX_POINT)
 		var score := -.45 * predicted.distance_to(goal)
 		score -= .016 * v.distance_to(velocity)
 		if not a.exit_open:
@@ -77,10 +78,12 @@ func _choose(a: Arena) -> Vector2:
 			if cue:
 				var d := Geometry2D.get_closest_point_to_segment(predicted, dash_from, dash_to)
 				score -= maxf(0.0, limit - d.distance_to(predicted)) * 4.5
-		var halfway := start.lerp(predicted, .5)
 		for i in dangers.size():
 			var end := predicted.distance_to(arriving[i]) - margins[i]
-			var mid := halfway.distance_to((dangers[i] + arriving[i]) * .5) - margins[i]
+			var path := predicted - start - (arriving[i] - dangers[i])
+			var from := start - dangers[i]
+			var part := clampf(-from.dot(path)/maxf(.001,path.length_squared()),.1,1.0)
+			var mid := (from + path * part).length() - margins[i]
 			score -= maxf(0.0, 34 - end) * 1.7
 			score -= maxf(0.0, 14 - mid) * 4.2
 			score -= maxf(0.0, 6 - minf(mid, end)) * 9.0
@@ -95,7 +98,7 @@ func _finish(result: bool) -> void:
 	won = result
 
 
-func fly(parent: Node, level: int, seed_value: int, factor: float, endless_seconds := 180) -> Dictionary:
+func fly(parent: Node, level: int, seed_value: int, factor: float, endless_seconds := 180, reaction := REACTION) -> Dictionary:
 	var game := Arena.new()
 	parent.add_child(game)
 	game.setup(level, 0, {"seed": seed_value}, Profile.new().data)
@@ -110,10 +113,10 @@ func fly(parent: Node, level: int, seed_value: int, factor: float, endless_secon
 	var peak := 0
 	var seconds := endless_seconds if not level else 82
 	for tick in range(FPS * seconds):
-		if tick % REACTION == 0:
+		if tick % maxi(1,reaction) == 0:
 			wish = _choose(game)
 		velocity = velocity.move_toward(wish, ACCELERATION * STEP)
-		var delta := velocity * STEP
+		var delta: Vector2 = velocity * STEP / game.sensitivity
 		if not Rect2(0, 0, 400, 620).has_point(finger + delta):
 			game.end_drag()
 			finger = HOME

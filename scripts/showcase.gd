@@ -1,5 +1,5 @@
 extends SceneTree
-## Render at 30 fps. Skill close-ups use choreographed practice inputs and real
+## Render at 30 fps with --always-on-top to avoid skipped macOS frames. Skill close-ups use choreographed practice inputs and real
 ## pickups. Record attempts use the benchmark pilot without shields or cheats.
 const Pilot=preload("res://scripts/pilot.gd")
 var pilot=Pilot.new()
@@ -23,7 +23,7 @@ func _initialize():
 func _begin(id:int):
 	example=id
 	scene_start=frame
-	game.play(0,{"seed":{6:140,19:150,27:168}.get(id,130+id)})
+	game.play(0,{"seed":{6:140,19:150,24:161,27:168}.get(id,130+id)})
 	game.practice=true
 	var a=game.arena
 	# This is a demonstration, with the target near the centre and a repeatable
@@ -34,7 +34,7 @@ func _begin(id:int):
 	a._spawn_item(id,Vector2(200,299))
 	for j in 27:
 		var pos=Vector2(200,270)+Vector2.from_angle(j*2.4)*Vector2(155,241)*(.52+(j%6)*.08)
-		if pos.distance_to(a.player)>50:a.add_dot(pos,Vector2.DOWN*14,0,5.8)
+		if pos.distance_to(a.player)>50 and (id!=27 or absf(pos.y-299)>45):a.add_dot(pos,Vector2.DOWN*14,0,5.8)
 	if id==11:
 		# Arrange a group inside and leave a clear path for the loop demonstration.
 		a.dots.clear()
@@ -70,7 +70,7 @@ func _demonstrate():
 				_:
 					dest+=Vector2(-66*sin(3*u),sin(2*u)*87)
 		if a.done:break
-		a.drag_to(Pilot.HOME,dest-a.player)
+		a.drag_to(Pilot.HOME,(dest-a.target)/a.sensitivity)
 		a.step(Pilot.STEP)
 	if a.done and not failed:
 		failed=true
@@ -92,7 +92,7 @@ func _fly():
 	if a.done:return
 	if tick%Pilot.REACTION==0:pilot.wish=pilot._choose(a)
 	pilot.velocity=pilot.velocity.move_toward(pilot.wish,Pilot.ACCELERATION*Pilot.STEP)
-	var delta=pilot.velocity*Pilot.STEP
+	var delta=pilot.velocity*Pilot.STEP/a.sensitivity
 	if not Rect2(0,0,400,620).has_point(finger+delta):
 		a.end_drag()
 		finger=Pilot.HOME
@@ -129,12 +129,12 @@ func _process(_dt):
 		game.data.vibrate=false
 	if frame in CUTS:_begin(CUTS[frame])
 	if frame==692:
-		_start_run(416)
+		_start_run(221)
 		_skip(29.4)
 	if frame==805:_skip(73.7)
 	if frame==978:
-		_start_run(221)
-		_skip(7.65)
+		_start_run(416)
+		_skip(15.45)
 	if frame>=48 and frame<692:_demonstrate()
 	elif frame>=692 and game.arena and not failed:
 		_fly()
@@ -142,7 +142,7 @@ func _process(_dt):
 	if failed:
 		quit(1)
 		return false
-	var snaps={83:"station",113:"sweep",207:"burst",258:"ray",353:"fire",429:"loop",
+	var snaps={106:"station",113:"sweep",207:"burst",258:"ray",353:"fire",429:"loop",
 		504:"gates",596:"fish",667:"roller",747:"heart",806:"late",901:"visitor",1066:"recap",1119:"paper",1172:"awards"}
 	if frame in snaps:capture(snaps[frame])
 	if frame==1090 and sound:game.act("album")

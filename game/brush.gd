@@ -3,11 +3,13 @@ extends RefCounted
 ## Never advance a simulation timer or draw from the gameplay random stream.
 
 const INK := Color("1c263a")
-const MINT := Color("00b787")
+const SPINE := Color("559efd")
+const GRIP := Color("3470ec")
 const HOT := Color("f44334")
 const GOLD := Color("ffcf37")
 const BLUE := Color("2765f3")
-const CYAN := Color("00c7e5")
+const NAVY := Color("153754")
+const SILVER := Color("a6b3bf")
 const WHITE := Color.WHITE
 const ZERO := Vector2.ZERO
 
@@ -15,7 +17,7 @@ const ZERO := Vector2.ZERO
 static func pool(a, area) -> void:
 	var clock: float = a.elapsed if a.view_motion else 0.0
 	match area.kind:
-		4: _roller(a, area.p.x, area.r, clock)
+		4: _wiper(a, area.p.x, area.r)
 		6: _fire(a, area.p, area.r, area.t, clock)
 		7: _bulb(a, area.p, area.r, area.t, clock)
 
@@ -36,47 +38,74 @@ static func _fold(a, vertices: Array, tint: Color) -> void:
 	a.draw_polyline(path,Color(tint,.68*tint.a),.85,true)
 
 
-# A full-height rubber roller. The cylinder and its leading edge coincide
-# with the active band. The ragged brush strokes behind it are translucent.
-static func _roller(a, x: float, r: float, t: float) -> void:
-	var edge := x - r
-	for i in 13:
-		var span := 26.0 + 19.0 * sin(37.1 * i + t * 2)
-		var y := i * 620.0 / 13.0
-		a.draw_rect(Rect2(edge-span, y, span, 620.0/13.0), Color(MINT,.13))
-	a.path([Vector2(edge+1,268),Vector2(edge-15,268),Vector2(edge-15,310),
-		Vector2(edge-42,310)], INK, 4)
-	a.line(Vector2(edge-38,310),Vector2(edge-74,310),INK,13)
-	a.disk(Vector2(edge-74,310),6.5,INK)
-	a.disk(Vector2(edge-74,310),2.4,WHITE)
-	a.draw_rect(Rect2(edge,0,2*r,620), MINT)
-	a.draw_rect(Rect2(edge,0,r*.37,620), Color("008563"))
-	a.draw_rect(Rect2(x+r*.35,0,r*.22,620), Color("71f7cf"))
-	for end in [0,611]:
-		a.draw_rect(Rect2(edge,end,2*r,9), INK)
-	for i in 8:
-		var y := 49.0 + i*74
-		var offset := x + sin(t*10.0+i)*r*.2
-		a.path([Vector2(offset-4,y-7),Vector2(offset+3,y),Vector2(offset-4,y+7)], WHITE, 2.7)
+# A slight bend in the blue spine gives the grip a point of leverage.
+# The yellow edge stays straight on the actual front of the moving band.
+static func _wiper(a, x: float, r: float) -> void:
+	var front := x+r
+	var heel := x-r
+	var middle := 310.0
+	if a.view_motion:
+		# One smear per freshly cleared dot. Undo the particles' drag to
+		# estimate the impact point, so the streak stays on the same row.
+		for index in range(0, a.flakes.size(), 4):
+			var f = a.flakes[index]
+			var age: float = .35-f.life
+			var origin: Vector2 = f.p - f.v * (.2*(exp(5*age)-1.0))
+			if absf(origin.x+220*age-front)>24: continue
+			origin.x -= 37 * smoothstep(0,.17,age)
+			var length := minf(66, maxf(0, heel-origin.x+10))
+			if length < 3: continue
+			var h := 4.7*smoothstep(0,.14,f.life)
+			if h < .3: continue
+			var color := Color(f.c, .66*smoothstep(0,.17,f.life))
+			a.disk(origin,h,color)
+			a.poly([origin+Vector2(0,-h), origin+Vector2(length+8,-h*.56),
+				origin+Vector2(length*.52,.5),origin+Vector2(length,h*.85),
+				origin+Vector2(0,h)],color)
+	# Retract the handle as the lip leaves the right edge of the page.
+	var reach := 1.0 - smoothstep(315,420,x)
+	if reach > .01:
+		a.draw_set_transform(Vector2(heel,middle),0,Vector2(reach,1))
+		a.draw_rect(Rect2(-300,-10,310,20),SPINE)
+		a.box(Rect2(-342,-14,122,28),GRIP,5)
+		a.draw_set_transform(ZERO)
+	_fold(a,[Vector2(heel+10,1),Vector2(x+4,1),Vector2(x+4,619),
+		Vector2(heel+10,619),Vector2(heel,310)],SPINE)
+	a.box(Rect2(x-1,0,r+1,620),Color("ffe255"),3)
+	a.draw_rect(Rect2(front-8,5,5,610),Color("ffbc15"))
 
 
-# The older samples taper off. The flame is a single shape at rest even if
-# many samples overlap. A short hot core keeps its direction legible.
+# Build one rounded footprint for each tongue. Cache the curves so a long
+# trail does not allocate a new polygon for every stamp on every frame.
+static func _tongue(inner: bool) -> PackedVector2Array:
+	var path := PackedVector2Array()
+	var points := [Vector2(0,-18),Vector2(7,-10),Vector2(6,-4),Vector2(11,-8)]
+	if inner: points = [Vector2(0,-12),Vector2(5,-5),Vector2(4,-1),Vector2(7,-4)]
+	path.append_array(points)
+	var r := 7.0 if inner else 11.0
+	for i in 17:
+		path.append(Vector2(0,4) + Vector2.from_angle(i*PI/16)*r)
+	path.append(Vector2(-r,-7 if inner else -11))
+	path.append(Vector2(-r*.54,-2 if inner else -5))
+	return path
+
+
+static var _outer := _tongue(false)
+static var _inner := _tongue(true)
+
+
 static func _fire(a, p: Vector2, radius: float, left: float, t: float) -> void:
-	var heat := smoothstep(0, .9, left)
-	var size := radius * (.59 + heat*.41)
-	var scale := size / 18.0
-	var wave := sin(t * 14 + p.x * .1 + p.y * .07)
-	var tilt := 4 * wave
-	var alpha := .42 + .58 * smoothstep(0,.26,left)
-	a.draw_set_transform(p, 0, Vector2.ONE * scale)
-	_fold(a,[Vector2(-6,14),Vector2(-13,8),Vector2(-15,-2),Vector2(-11,-13),
-		Vector2(-7,-6),Vector2(-3,-12),Vector2(-2+tilt,-24+wave*3),Vector2(7,-15),
-		Vector2(9,-6),Vector2(13,-10),Vector2(15,2),Vector2(11,11),Vector2(4,15)],Color(HOT,alpha))
-	_fold(a,[Vector2(-6,14),Vector2(-10,6),Vector2(-9,-3),Vector2(-4,1),
-		Vector2(3+tilt*.5,-12),Vector2(10,4),Vector2(7,13),Vector2(3,15)],Color(Color("ff9f0a"),alpha))
-	a.poly([Vector2(-4,14),Vector2(-4,8),Vector2(1,2),Vector2(5,11),
-		Vector2(3,15)],Color(Color("ffed73"),alpha))
+	# A small spark grows off the tail, burns upright, then shrinks in place.
+	var heat := smoothstep(0,.36,left) * (1-smoothstep(4.29,4.5,left))
+	var size := radius/19.0 * (.29 + .71*heat)
+	var flick := sin(t*13 + p.x*.053 + p.y*.065)
+	var alpha := smoothstep(0,.14,left)
+	var scarlet := Color(Color("fa4829"),alpha)
+	a.draw_set_transform(p, flick*.09, Vector2(size,size*(1+.05*flick)))
+	a.draw_colored_polygon(_outer,scarlet)
+	a.draw_polyline(_outer,scarlet,1.0,true)
+	a.draw_colored_polygon(_inner,Color(Color("ffcd4f"),alpha))
+	a.draw_polyline(_inner,Color(Color("ffce54"),alpha*.68),.8,true)
 	a.draw_set_transform(ZERO)
 
 
@@ -142,35 +171,44 @@ static func _web(a, t: float, alpha: float) -> void:
 		a.disk(p+Vector2(sign_x*2,6),1.3,Color(WHITE,alpha))
 
 
+# Two folded, counter-rotating paper pinwheels. The four gold tabs turn
+# with the upper layer while the white center stays clear for the plane.
 static func _spinner(a, p: Vector2, t: float) -> void:
-	for i in 4:
-		a.draw_set_transform(p, t*6.4+i*PI/2)
-		_fold(a,[Vector2(-14,-7),Vector2(-18,-17),Vector2(-14,-25),Vector2(0,-32),
-			Vector2(2,-23),Vector2(11,-14),Vector2(8,-8)], BLUE)
-		_fold(a,[Vector2(0,-32),Vector2(2,-23),Vector2(11,-14),
-			Vector2(1,-16),Vector2(-5,-21)], CYAN)
+	for layer in 2:
+		var phase := t * 8.1 if layer else .78 - t * 5.4
+		var scale := 1.0 if layer else .96
+		var paper := NAVY if layer else SILVER
+		for i in 4:
+			a.draw_set_transform(p, phase+i*PI/2, Vector2.ONE*scale)
+			_fold(a,[Vector2(-13,-9),Vector2(-11,-18),Vector2(-6,-26),
+				Vector2(1,-32),Vector2(7,-35),Vector2(4,-26),Vector2(5,-20),
+				Vector2(11,-12),Vector2(-2,-9)],paper)
 	a.draw_set_transform(ZERO)
-	a.disk(p,18,INK)
+	a.disk(p,18.5,Color("54af51"))
 	a.disk(p,15.8,WHITE)
+	for i in 4:
+		a.draw_set_transform(p, t*8.1+i*PI/2)
+		_fold(a,[Vector2(-6,-17),Vector2(3,-18),Vector2(0,-12)], GOLD)
+	a.draw_set_transform(ZERO)
 
 
-# Folded paper fish. Mirror the local vertical rather than making the eye
-# flip underneath the body when tracking a dot on the left.
+# Broad golden head, a fork of folded paper at the tail and a red throat
+# that narrows as the mouth shuts. The eye stays above the midline.
 static func _fish(a, p: Vector2, heading: float, t: float) -> void:
 	a.draw_set_transform(p,heading,Vector2(1,-1 if cos(heading)<0 else 1))
-	var tail := sin(t * 13) * 4
-	var bite := .5 + .5 * sin(t * 17)
-	var mouth := 1.0 + bite * 14
-	var lip := 28.0 - 4 * bite
-	var joint := Vector2(2,0)
-	var back := Vector2(-18,0)
-	var fin := Vector2(-5,-21)
-	var chin := Vector2(-5,21)
-	_fold(a,[Vector2(-29,-14+tail),Vector2(-10,0),Vector2(-29,14+tail),Vector2(-25,tail)], INK)
-	_fold(a,[back,fin,Vector2(lip,-mouth),joint], GOLD)
-	_fold(a,[back,joint,chin],Color("ffaf08"))
-	_fold(a,[chin,joint,Vector2(lip,mouth)],Color("ee8306"))
-	_fold(a,[fin,back,Vector2(-9,0)],Color("ffb009"))
-	a.disk(Vector2(0,-10),4.2,INK)
-	a.disk(Vector2(1,-11),1.15,WHITE)
+	var tail := sin(t*13)*3
+	var bite := .5+.5*sin(t*18)
+	var jaw := .04+.67*smoothstep(.05,.94,bite)
+	var top := Vector2.from_angle(-jaw)*26
+	var bottom := Vector2.from_angle(jaw)*26
+	_fold(a,[Vector2(-32,-13+tail),Vector2(-14,0),Vector2(-32,13+tail),
+		Vector2(-28,tail)],Color("f7a600"))
+	var profile := [Vector2(1,0)]
+	for i in 39:
+		var side := Vector2.from_angle(lerpf(jaw,TAU-jaw,i/38.0))
+		profile.append(side*Vector2(26,24))
+	_fold(a,profile,Color("ffd014"))
+	_fold(a,[Vector2(1,0),top*.89,Vector2(14,0),bottom*.89],Color("ed671b"))
+	a.disk(Vector2(-2,-11),3.1,INK)
+	a.disk(Vector2(-1,-12),.95,WHITE)
 	a.draw_set_transform(ZERO)

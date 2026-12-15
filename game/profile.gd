@@ -9,7 +9,7 @@ var data = {
 	"best":0.0, "best_by":[0,0,0,0,0,0,0,0], "pilot":0, "unlocked":3, "coins":0,
 	"plays":0,"seconds":0.0,"kills":0,"chain":0,"recent":[],
 	"max_level":1,"cleared":0,"mastery":[0,0,0,0,0,0,0,0],
-	"music":true,"sound":true,"vibrate":true,"relative":true,"sensitivity":1.0,
+	"music":true,"sound":true,"vibrate":true,"relative":true,"sensitivity":1.4,
 	"offset":52,"motion":true,"items":0,"guided":false,"tint":0
 }
 var volatile_mode = false

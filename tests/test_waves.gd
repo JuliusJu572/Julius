@@ -53,7 +53,7 @@ func _initialize():
 	for level in range(1, Stages.ROOMS + 1):
 		var stage := Stages.info(level)
 		check(stage.boss == (level % 5 == 0), "boss placement")
-		check(stage.time == 60.0 and stage.period > 4.0, "timer")
+		check(stage.time == mini(60,20+level/2) and stage.period == maxf(2.0,7-.5*(level/20)), "timer")
 		if stage.boss:
 			bosses += 1
 			continue
@@ -81,10 +81,10 @@ func _initialize():
 		check(breaths == 1 and peaks >= 1, "missing rest or peak")
 		check(not signatures.has(str(route)), "repeated route %s" % route)
 		signatures[str(route)] = true
-		for fps in [15, 30, 60, 120]:
-			var period: float = ceil(stage.period * fps) / fps
-			check(period * stage.count + .95 < stage.time, "last warning too late")
-			check(period * (stage.count + 1) >= stage.time, "extra wave %d" % level)
+		# The motif cycle now wraps in late rooms and can end mid-cycle.
+		check(Stages.pattern_for(stage,stage.count+1)==Stages.pattern_for(stage,1),"cycle restart")
+		var rush: float = stage.time - floorf(stage.time/3)
+		check(stage.period+.95 < rush and stage.period-.5 >= 1.5, "first notice and final rush")
 	# All motifs must also work on their own in long endless runs.
 	for motif in Stages.PATTERNS.size():
 		for i in range(1, 31):

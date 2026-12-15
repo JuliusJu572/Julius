@@ -13,6 +13,23 @@ func _initialize():
 	test.call_deferred()
 
 func test():
+	var timing=Arena.new()
+	root.add_child(timing)
+	timing.setup(0,0,{"seed":166},Profile.new().data)
+	timing.safe=120
+	timing.player=Vector2(12,10)
+	timing.target=timing.player
+	timing.paint.enabled=false
+	for i in 720:
+		timing.step(1.0/60)
+		if i in [238,239,478,479,719]:
+			check(timing.items.size()==int((i+1)/240),"four-second clock at tick %d"%(i+1))
+	check(timing.items.size()==3,"overlapping pickup decisions")
+	# An independent pickup must never restart the cadence.
+	var previous_cd=timing.item_cd
+	timing.pickup(11,timing.player)
+	check(timing.item_cd==previous_cd and timing.message_t<=0,"pickup does not reschedule or show a caption")
+	timing.free()
 	var d=Director.new()
 	d.setup(127)
 	var faces={}
@@ -52,6 +69,7 @@ func test():
 	a.step(.0167)
 	check(a.coins>=coins+10 and not a.exit_open and not a.boss,"visitor reward without adventure exit")
 	check(a.director.victories==1 and a.director.breathe>0,"pause new enemies briefly")
+	for tick in 3:a.step(1.0/60)
 	a.elapsed=a.director.next_visit+.01
 	a.step(.0167)
 	check(a.boss_id==1 and a.boss and a.director.visits==2,"second visitor")

@@ -58,11 +58,10 @@ static func _mark(id:int) -> String:
 			s = _line(INK,2,"M4.1 12a7.9 7.9 0 1 1 15.8 0a7.9 7.9 0 1 1 -15.8 0")
 			s += _radial(_dot(WHITE,12,4,4) + _dot(VIOLET,12,4,3.2),3)
 			s += _path(INK, "M12 7.4L15.6 15.5L12 14L8.4 15.5Z")
-		4: # Wide mint roller with a fresh drop of pigment.
-			s = _rotate(_line(INK,2.1,"M15.7 6.9H20.7V11.1L12 13.2V18.5")
-				+ _path(MINT,"M4.5 3.5H15.9Q17.6 3.5 17.6 5.3V8.5Q17.6 10 15.9 10H4.5Q2.9 10 2.9 8.5V5.3Q2.9 3.5 4.5 3.5Z")
-				+ _path(MINT,"M6.2 8H9V12Q8.9 15.4 6.2 13Z")
-				+ _line(INK,4.4,"M12 16.1V20.9"),-15)
+		4: # Flexible blue squeegee with a golden lip.
+			s = _rotate(_path(BLUE, "M3 10.5H16V13.5H3ZM14 3H17V21H14Z")
+				+ _line(INK,4.3,"M4 12H9")
+				+ _path(AMBER,"M17 3H19.3V21H17Z"),-12)
 		5: # Firework. Eight head-and-tail streaks and one dark center.
 			s = _radial(_path(INK,"M10.6 5.7H13.4L12.9 9H11.1Z") + _dot(HOT,12,3,2),4)
 			s += _rotate(_radial(_path(HOT,"M10.55 3L13.45 3L12.9 8H11.1Z"),4),45)

@@ -21,7 +21,7 @@ var center:Vector2
 func activate(a,id:int,p:Vector2,heading:float):
 	match id:
 		30:
-			charge=1.0
+			charge=.8
 		31:
 			for i in 3:_send(p,heading+i*TAU/3,31)
 		32:
@@ -43,7 +43,7 @@ func _send(p:Vector2,angle:float,id:int):
 func guard(a):
 	if not a.buffs.has(33):return
 	for dot in a.dots:
-		if a.player.distance_squared_to(dot.p)<41*41:
+		if dot.warm<=0 and a.player.distance_squared_to(dot.p)<41*41:
 			a.buffs.erase(33)
 			flash=.48
 			center=a.player
@@ -113,7 +113,7 @@ func _width(id:int)->float:
 func draw(a):
 	if charge>0:
 		var dir=Vector2.from_angle(a.angle)
-		var t=1-charge
+		var t=1-charge/.8
 		a.draw_arc(a.player,31,-PI/2,-PI/2+maxf(.001,t)*TAU,60,BLUE,3,true)
 		for i in 3:
 			var q=a.player+dir*(39+14*i-9*t)
@@ -130,16 +130,7 @@ func draw(a):
 			a.poly([p+v*11,p+side,p-v*6,p-side],INK)
 			a.disk(p,3,GOLD)
 			continue
-		var base=BLUE if w.kind==30 else RED
-		var rim=ICE if w.kind==30 else GOLD
-		for j in range(2,-1,-1):
-			var q=p-v*(j*12)
-			var wing=side*(1-j*.14)
-			var left=q+wing-v*15
-			var right=q-wing-v*15
-			a.poly([left,q+v*8,right,q-v*6],Color(base,1.0-j*.31))
-			a.path([left,q+v*8,right],rim if j==0 else Color.WHITE,3)
-		for s in [-1,1]:a.disk(p+side*s-v*15,4,base)
+		_draw_crest(a, p, v, h, w.kind == 30, w.age)
 	if bonus_t>0:
 		for i in 7:
 			var t=1-bonus_t
@@ -166,3 +157,62 @@ func draw(a):
 	if not fans.is_empty():
 		a.disk(fan_center,13,INK)
 		a.disk(fan_center,7,GOLD)
+
+
+# Local negative Y is the travel direction. The smooth leading edge is
+# fixed at the contact line. Only the tail stretches out behind the wave.
+static func _draw_crest(a, p: Vector2, v: Vector2, half: float, cold: bool, age: float) -> void:
+	var length := clampf(age * (4.7 if cold else 3.65), .10, 1.0)
+	var flutter := sin(age * 23) * 4 if a.view_motion else 0.0
+	var size := Vector2(half, length)
+	a.draw_set_transform(p, v.angle()+PI/2)
+	if cold:
+		# A rounded cap over offset ice teeth and a pale central cutout.
+		_crest_layer(a, size, Color("1377ed"), 1.0, -8, 54, true, [
+			Vector2(.91,81), Vector2(.76,65), Vector2(.64,99), Vector2(.49,84),
+			Vector2(.31,115+flutter), Vector2(.15,99), Vector2(0,127-flutter),
+			Vector2(-.19,101), Vector2(-.32,113), Vector2(-.53,81),
+			Vector2(-.64,97-flutter), Vector2(-.78,63), Vector2(-.93,78)])
+		_crest_layer(a, size, Color("48befc"), .93, -3, 50, true, [
+			Vector2(.86,68), Vector2(.72,53), Vector2(.58,86), Vector2(.42,70),
+			Vector2(.27,100), Vector2(.11,82), Vector2(-.04,109-flutter),
+			Vector2(-.21,88), Vector2(-.29,98), Vector2(-.52,68),
+			Vector2(-.61,81), Vector2(-.78,53), Vector2(-.88,64)])
+		_crest_layer(a, size, Color("edfcff"), .83, 0, 49, true, [
+			Vector2(.70,42), Vector2(.54,68), Vector2(.39,56),
+			Vector2(.19,83), Vector2(.10,70), Vector2(-.05,93-flutter),
+			Vector2(-.24,74), Vector2(-.28,81), Vector2(-.52,55),
+			Vector2(-.59,64), Vector2(-.70,43)])
+	else:
+		# Three warm prongs converge toward the point of release.
+		_crest_layer(a, size, Color("d64030"), 1.0, -7, 44, false, [
+			Vector2(.73,36), Vector2(.51,84-flutter), Vector2(.29,65),
+			Vector2(0,122+flutter), Vector2(-.29,65), Vector2(-.51,84+flutter),
+			Vector2(-.73,36)])
+		_crest_layer(a, size, Color("ff8926"), .88, -2, 42, false, [
+			Vector2(.70,34), Vector2(.52,77-flutter), Vector2(.28,53),
+			Vector2(0,96+flutter), Vector2(-.28,53), Vector2(-.52,77+flutter),
+			Vector2(-.70,34)])
+		_crest_layer(a, size, Color("ffe7ab"), .67, 7, 39, false, [
+			Vector2(.53,35), Vector2(.43,56), Vector2(.26,44),
+			Vector2(0,78+flutter), Vector2(-.26,44), Vector2(-.43,56),
+			Vector2(-.53,35)])
+	a.draw_set_transform(Vector2.ZERO)
+
+
+static func _crest_layer(a, size: Vector2, color: Color, width: float, top: float, shoulder: float,
+		round_cap: bool, tail: Array) -> void:
+	var points := PackedVector2Array()
+	var side := Vector2(-width, shoulder)
+	var crown := Vector2(0, top)
+	var c1 := Vector2(-width, lerpf(top, shoulder, .41 if round_cap else .71))
+	var c2 := Vector2(-width * (.59 if round_cap else .24), top)
+	for i in 13:
+		points.append(side.bezier_interpolate(c1, c2, crown, i/12.0))
+	for i in range(11, -1, -1):
+		points.append(Vector2(-points[i].x, points[i].y))
+	points.append_array(tail)
+	for i in points.size(): points[i] *= size
+	a.draw_colored_polygon(points, color)
+	points.append(points[0])
+	a.draw_polyline(points,Color(color,.65),.86,true)

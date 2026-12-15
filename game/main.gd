@@ -2,6 +2,7 @@ extends "res://game/art.gd"
 ## Screen transitions always end the current pointer gesture. Gameplay is ticked
 ## only in flight, including when the application loses and regains foreground.
 const Arena = preload("res://game/arena.gd")
+const Layout = preload("res://game/layout.gd")
 const Stages = preload("res://game/stages.gd")
 const Badges=preload("res://game/badges.gd")
 var album=preload("res://game/album.gd").new()
@@ -19,6 +20,7 @@ var data=profile.data
 var audio=Audio.new()
 var arena
 var field=Control.new()
+var safe_area_cd=0.0
 var scene="home"
 var seconds=0.0
 var age=0.0
@@ -87,8 +89,22 @@ func _ready():
 	if preview: _capture_series.call_deferred()
 
 func _fit():
-	var sz=get_viewport_rect().size
-	position=(sz-Vector2(400,800))*.5
+	var view=get_viewport_rect().size
+	if view.x<=0 or view.y<=0:return
+	var safe=Rect2(Vector2.ZERO,view)
+	if OS.has_feature("mobile"):
+		safe=Layout.safe_rect(view,DisplayServer.screen_get_size(),DisplayServer.get_display_safe_area())
+	_place_canvas(safe)
+
+func _place_canvas(safe:Rect2):
+	var placement=Layout.fit(safe)
+	if transform.is_equal_approx(placement):return
+	# Do not mix points from opposite sides of a rotation in one stroke.
+	if arena:arena.cancel_drag()
+	finger=-2
+	pressed=""
+	transform=placement
+	queue_redraw()
 
 func change(next:String):
 	if arena: arena.cancel_drag()
@@ -168,7 +184,7 @@ func _power(id:int):
 	if data.vibrate and not profile.volatile_mode:Input.vibrate_handheld(12)
 
 func _effect(key):
-	audio.sfx(key)
+	audio.sfx(key,arena.chain) if key=="pop" and arena else audio.sfx(key)
 	if data.vibrate and not profile.volatile_mode and key in ["pickup","warp","die","hit","record","choose"]:
 		Input.vibrate_handheld(40 if key in ["die","hit"] else 12)
 
@@ -221,6 +237,12 @@ func back():
 
 func _process(dt):
 	if scene=="impact":return
+	# Insets can settle after startup or change without a window resize.
+	if OS.has_feature("mobile"):
+		safe_area_cd-=dt
+		if safe_area_cd<=0:
+			safe_area_cd=.5
+			_fit()
 	seconds+=dt
 	if scene=="home" and data.motion and finger==-2:
 		face_age+=dt
@@ -266,7 +288,9 @@ func _input(e):
 		if e.button_index!=MOUSE_BUTTON_LEFT:return
 		tap=true
 	elif not e is InputEventMouseMotion:return
-	p=e.position-position
+	# Events are already in viewport units. Undo our placement exactly once,
+	# for both button hits and the endpoints of relative drag segments.
+	p=make_canvas_position_local(e.position)
 	if tap and e.pressed:
 		if finger!=-2:return
 		pressed=_at(p)
@@ -400,8 +424,8 @@ func act(cmd:String):
 
 func _draw():
 	buttons.clear()
-	var full=get_viewport_rect()
-	draw_rect(Rect2(-position,full.size),PAPER)
+	var full=transform.affine_inverse()*get_viewport_rect()
+	draw_rect(full,PAPER)
 
 	match scene:
 		"home":_home_ui()
@@ -414,9 +438,12 @@ func _draw():
 		"book":_book_ui()
 		"album":_album_ui()
 		"photo":
-			var bounds=Rect2(-position,full.size)
-			if album.image:draw_texture_rect(album.image,album.fit(album.image.get_size(),bounds),false)
-			hit(bounds,"back")
+			# The stored pixels already include the safe-area whitespace.
+			if album.image:
+				var size=album.image.get_size()
+				var bounds=full if size==get_viewport().get_texture().get_size() else album.fit(size,full)
+				draw_texture_rect(album.image,bounds,false)
+			hit(full,"back")
 		"award":_award_detail()
 	if notify_t>0 and scene not in ["impact","photo"]:
 		box(Rect2(46,714,308,41),INK,21)
@@ -536,52 +563,46 @@ func _hangar():
 		label("持有 %d 枚金币"%data.coins,200,591,16,MUTED)
 		action_btn(654,"解锁   %d  金币"%COST[selected],"unlock",SUN,INK)
 
+func _numeral(number:String,x:float,y:float,sz:int,col:Color):
+	var width=light.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+	draw_string(light,Vector2(x-width*.5,y+(light.get_ascent(sz)-light.get_descent(sz))*.5),number,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,col)
+
 func _hud():
 	var a=arena
-	round_btn(37,51,"pause","pause")
+	var hue=Color("85667e") if pressed!="pause" else SKY
+	var digits=Color("675963")
+	for x in [27,38]:box(Rect2(x,39,6,25),hue,1)
+	hit(Rect2(6,25,60,55),"pause")
 	if a.level==0:
-		label(str(floori(a.elapsed)),200,51,27,INK)
+		_numeral(str(floori(a.elapsed)),200,50,31,digits)
 		if a.boss:
 			box(Rect2(138,73,124,3),RULE,2)
 			box(Rect2(138,73,124*maxf(.01,a.boss.hp/a.boss.max_hp),3),RED,2)
 			label("%d s"%ceili(a.director.eta),286,73,11,MUTED)
 	elif a.boss:
-		label("%03d"%a.level,200,37,20,INK)
+		label("%02d"%ceili(a.stage.time-a.elapsed) if a.elapsed<a.stage.time else Boss.title(a.boss_id),200,37,18,INK)
 		box(Rect2(135,61,130,4),RULE,2)
 		box(Rect2(135,61,130*maxf(.01,a.boss.hp/a.boss.max_hp),4),RED,2)
-	else:label("↑" if a.exit_open else "%02d"%ceili(maxf(0,a.stage.time-a.elapsed)),200,51,26,INK)
-	glyph("coin",Vector2(326,52),.81)
-	label(str(a.coins),374,51,16,INK,1)
+	elif a.exit_open:glyph("up",Vector2(200,50),1.35,MINT)
+	else:_numeral("%02d"%ceili(maxf(0,a.stage.time-a.elapsed)),200,50,30,digits)
+	var n=str(a.coins)
+	var w=light.get_string_size(n,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x
+	var cp=Vector2(371-w-12,51)
+	ring(cp,9,Color("f8b703"),2.2)
+	_numeral("$",cp.x,51,15,Color("db9412"))
+	_numeral(n,379-w*.5,51,21,Color("b17809"))
 	if scene=="ready":
 		var msg="任意位置滑动，手速就是飞行速度" if a.elapsed==0 else "拖动继续"
 		if a.boss and a.elapsed==0:msg=Boss.hint(a.boss_id)
 		if practice:
 			if a.practice_item>=0:
-				msg=Arena.ITEMS[a.practice_item][1]
+				msg="按住拖动"
 				round_btn(50,748,"back","book_return")
 				round_btn(350,748,"next","next_item")
 			msg="试飞   "+msg
 		label(msg,200,749,14,MUTED,0,false,256 if practice else 340)
 	elif a.exit_open:label("飞向顶部出口",200,749,14,MINT)
-	elif a.message_t>0 and a.item_tip<0:label(a.message,200,749,14,MUTED)
-	else:
-		var tip=a.item_tip if a.message_t>0 else -1
-		if tip<0:
-			# Keep the two less familiar gestures visible while the player can use them.
-			for ongoing in [11,27,24,14,6,19,35,26,13,3,25,29,10,16,8,9,18,20,22,15]:
-				if a.buffs.has(ongoing):
-					tip=ongoing
-					break
-		if tip>=0:
-			var info=Arena.ITEMS[tip]
-			var caption=info[0]+"   "+info[1]
-			var x=200-minf(300,font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)*.5
-			Icons.draw(self,tip,Vector2(x-4,749),13)
-			label(caption,x+17,749,14,INK,-1,false,300)
-			if a.buffs.has(tip) and a.buffs[tip]<12:
-				var tint=Arena.Feedback.HUES[tip]
-				var span=clampf(a.buffs[tip]/a.buff_total.get(tip,4.0),0,1)
-				draw_arc(Vector2(x-4,749),17,-PI/2,-PI/2+TAU*span,40,tint,2,true)
+	elif a.message_t>0:label(a.message,200,749,14,MUTED)
 
 func _result_ui():
 	var pause=scene=="pause"
@@ -658,7 +679,7 @@ func _map_ui():
 		label("完成上一章即可解锁",200,690,15,MUTED)
 	else:
 		var s=Stages.info(selected_level)
-		label("首领  ·  "+Boss.title(selected_level/5) if s.boss else "生存 60 秒  ·  "+s.wave,200,608,17,INK)
+		label("首领  ·  "+Boss.title(selected_level/5) if s.boss else "生存 %d 秒  ·  "%int(s.time)+s.wave,200,608,17,INK)
 		var desc=Boss.hint(selected_level/5) if s.boss else "时间到后，从顶部飞出"
 		label(desc,200,642,14,MUTED)
 		label("通关    ·    无伤    ·    拾取 %d 个道具"%Medals.target(selected_level),200,670,12,MUTED)
@@ -685,7 +706,7 @@ func _settings_ui():
 	round_btn(202,570,"back","less",PAPER)
 	label("%d%%"%roundi(data.sensitivity*100) if data.relative else "%d"%data.offset,271,569,17)
 	round_btn(343,570,"next","plus",PAPER)
-	label("滑得越快，飞得越快。停手即停。" if data.relative else "飞机朝手指上方的目标飞行",200,643,14,MUTED)
+	label("滑得越快，飞得越快。轻滑可微调。" if data.relative else "飞机朝手指上方的目标飞行",200,643,14,MUTED)
 	action_btn(694,"完成","back",INK,PAPER,"tick")
 
 func _log_ui():
@@ -882,11 +903,12 @@ func _capture_series():
 	await _snap("trophy")
 	home()
 	play(0,{"seed":227})
+	arena._spawn_item(24,Vector2(255,268))
 	change("play")
 	arena.safe=10.0
 	for i in 178:arena.step(1./60.)
 	arena.begin_drag(Vector2.ZERO)
-	arena.drag_to(Vector2.ZERO,Vector2(55,-120))
+	arena.drag_to(Vector2.ZERO,Vector2(55,-120)/arena.sensitivity)
 	for i in 178:arena.step(1./60.)
 	await _snap("light")
 	arena.end_drag()

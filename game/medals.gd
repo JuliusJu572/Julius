@@ -49,7 +49,7 @@ const CATALOG := [
 
 
 static func target(level: int) -> int:
-	return 2 if level % 5 == 0 else 6
+	return 2 if level % 5 == 0 else mini(6,(20+level/2)/10)
 
 
 static func _bits(mask: int) -> int:

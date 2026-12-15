@@ -13,8 +13,9 @@ Engine.get_license_text(), Engine.get_copyright_info() and Engine.get_license_in
 Noto Emoji PNGs — Google, Apache 2.0. See emoji/LICENSE*.
 Outfit and a subset of Noto Sans SC — SIL OFL 1.1. See fonts/*-OFL.txt.
 
-Music adapted from a historical public-domain score.
+Music adapted from historical public-domain piano scores.
 Isaac Albéniz, Chants d’Espagne, Op. 232, No. 1, Prélude.
 Casa Dotesio, Barcelona, ca. 1901, plate 22. Sibley Music Library.
+Scott Joplin, Magnetic Rag, 1914. Scott Joplin Music Publishing Co., New York.
 Project audio renders and effects — CC0 1.0, see docs/audio.md.
 https://creativecommons.org/publicdomain/zero/1.0/

@@ -17,12 +17,16 @@ const LATIN := preload("res://fonts/Outfit.ttf")
 const CJK := preload("res://fonts/JuliusSC.ttf")
 var font: FontVariation
 var heavy: FontVariation
+var light: FontVariation
 
 func prepare_art():
 	font = FontVariation.new()
 	font.base_font = LATIN
 	font.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 620.0 }
 	font.fallbacks = [CJK]
+	light = FontVariation.new()
+	light.base_font = LATIN
+	light.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 340.0 }
 	heavy = FontVariation.new()
 	heavy.base_font = LATIN
 	heavy.variation_opentype = { TextServerManager.get_primary_interface().name_to_tag("wght"): 900.0 }
@@ -72,14 +76,19 @@ func sparkle(p:Vector2,r:float,c:Color):
 	poly(pts,c)
 
 func plane(p:Vector2,size:float,angle:float,id:int):
-	var col:Color=LIVERY[id]
-	var half=[.77,.72,.64,.8,.83,.88,.79,.86][id]
-	var tip=Vector2(1.25,0)
-	var tail=Vector2(-.52,0)
+	# Narrow, dark teal arrow with a shallow open tail. Draw the silhouette
+	# as one path so the two halves never expose a bright seam on rotation.
+	var ink=Color("1c5360") if id==0 else LIVERY[id].darkened(.32)
+	var fold=Color("203f51") if id==0 else INK
+	var half=[.78,.72,.69,.81,.82,.87,.78,.85][id]
+	var nose=Vector2(1.13,0)
+	var notch=Vector2(-.48,0)
+	var left=Vector2(-.83,-half)
+	var right=Vector2(-.83,half)
 	draw_set_transform(p,angle,Vector2.ONE*size)
-	poly([tip,Vector2(-.86,-half),tail],INK)
-	poly([tip,tail,Vector2(-.86,half)],Color("405471") if id==0 else col)
-	poly([Vector2(.25,0),Vector2(-.74,-.21),tail,Vector2(-.74,.21)],col)
+	poly([nose,left,notch,right],ink)
+	poly([nose,notch,right],fold)
+	path([nose,left,notch,right,nose],Color(ink,.8),minf(.11,.88/size))
 	draw_set_transform(Vector2.ZERO)
 
 func glyph(kind:String,p:Vector2,sc:=1.0,c:=INK):

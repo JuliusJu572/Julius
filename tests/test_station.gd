@@ -33,7 +33,6 @@ func fresh() -> Arena:
 	a.safe = 0
 	a.spawn_cd = 60
 	a.item_cd = 60
-	a.support_cd = 60
 	a.wave_cd = 60
 	return a
 
@@ -44,14 +43,32 @@ func advance(a: Arena, frames: int) -> void:
 
 
 func drag(a: Arena, dest: Vector2) -> void:
+	# Test positions are in arena units. Send the corresponding finger travel
+	# and let the full relative stroke settle, even when released immediately.
+	var delta: Vector2 = (dest - a.target) / a.sensitivity
 	a.begin_drag(a.player)
-	a.drag_to(dest, dest - a.player)
+	a.drag_to(a.player + delta, delta)
 	a.end_drag()
-	a.step(STEP)
+	advance(a, 3)
 
 
 func dot(a: Arena, pos: Vector2) -> void:
 	a.add_dot(pos, Vector2.ZERO, 0, 5)
+
+
+func test_relative_stroke() -> void:
+	var a := fresh()
+	check(a.relative and is_equal_approx(a.sensitivity, 1.4), "default drag uses 1.4 gain")
+	a.begin_drag(ORIGIN)
+	a.drag_to(ORIGIN + Vector2(60, -30), Vector2(60, -30))
+	a.end_drag()
+	for tick in range(1, 4):
+		a.step(STEP)
+		check(a.player.is_equal_approx(ORIGIN + Vector2(28, -14) * tick), "drag sample %d/3" % tick)
+	a.step(STEP)
+	check(a.player.is_equal_approx(ORIGIN + Vector2(84, -42)) and a.flight.path.is_empty(),
+		"no residual travel after the third tick")
+	a.free()
 
 
 func test_station() -> void:
@@ -60,19 +77,22 @@ func test_station() -> void:
 	a.safe = 0 # Exclude the shared pickup grace period from every protection check.
 	var post = a.tricks
 	check(post.protected(a, ORIGIN), "the station protects its center")
-	check(post.protected(a, ORIGIN + Vector2.RIGHT * 62), "the painted edge is inclusive")
-	check(not post.protected(a, ORIGIN + Vector2.RIGHT * 63), "outside the gold circle is exposed")
+	check(post.protected(a, ORIGIN + Vector2.RIGHT * post.PROTECTED), "the painted edge is inclusive")
+	check(not post.protected(a, ORIGIN + Vector2.RIGHT * (post.PROTECTED + 1)), "outside the gold circle is exposed")
 	a._hurt()
 	dot(a, ORIGIN)
 	a.step(STEP)
 	check(not a.done and a.hits == 0 and a.kills == 1, "block direct damage and an overlapping dot")
-	check(not post.rounds.is_empty(), "the station starts sweeping immediately")
+	advance(a, 46)
+	check(post.rounds.is_empty() and post.protected(a, ORIGIN), "protected throughout the 0.8s warmup")
+	advance(a, 2)
+	check(post.rounds.size() == 1, "first sweep starts at 0.8s within one tick")
 	if not post.rounds.is_empty():
 		var start: Vector2 = post.rounds[0][0]
 		var direction: Vector2 = post.rounds[0][1]
 		var first_angle: float = post.bearing
 		drag(a, ORIGIN + Vector2(100, 0))
-		advance(a, 7)
+		advance(a, 5)
 		check(post.post == ORIGIN and post.post != a.player, "the post stays put when the pilot leaves")
 		check(absf(post.bearing - first_angle) > .2 and post.rounds.size() > 1, "automatic sweep keeps turning")
 		if not post.rounds.is_empty():
@@ -113,12 +133,15 @@ func test_portal() -> void:
 	drag(a, ORIGIN + Vector2(95, 0))
 	check(a.tricks.armed, "leaving both gates arms the pair")
 	# Cross the first gate in a single flick followed by another queued event.
+	var delta: Vector2 = Vector2(-185, 0) / a.sensitivity
+	var follow: Vector2 = Vector2(90, 0) / a.sensitivity
 	a.begin_drag(a.player)
-	a.drag_to(ORIGIN - Vector2(90, 0), Vector2(-185, 0))
-	a.drag_to(ORIGIN, Vector2(90, 0))
+	a.drag_to(a.player + delta, delta)
+	a.drag_to(a.player + delta + follow, follow)
 	a.end_drag()
 	a.step(STEP)
-	check(a.player == other and a.target == other and a.strokes.is_empty(), "warp cancels stale drag samples")
+	check(a.player == other and a.target == other and a.strokes.is_empty() and a.flight.path.is_empty(),
+		"warp cancels both queued input and remaining stroke travel")
 	check(a.loop == [other] and a.safe > 0, "warp restarts the trace and protects the arrival")
 	advance(a, 42)
 	check(a.player == other and not a.tricks.armed, "no automatic return after cooldown")
@@ -154,12 +177,13 @@ func test_loop() -> void:
 func test_waves() -> void:
 	var a := fresh()
 	a.pickup(30, ORIGIN)
-	advance(a, 50)
-	check(a.paper.charge > 0 and a.paper.waves.is_empty(), "blue crest charges before launch")
+	advance(a, 42)
 	drag(a, ORIGIN + Vector2(30, 0))
 	dot(a, a.player + Vector2(65, 36))
 	dot(a, a.player + Vector2(65, 90))
-	advance(a, 11)
+	advance(a, 2)
+	check(a.paper.charge > 0 and a.paper.waves.is_empty(), "blue crest waits through tick 47")
+	advance(a, 2)
 	check(a.paper.waves.size() == 1 and a.paper.waves[0].v.is_equal_approx(Vector2.RIGHT),
 		"the charged crest uses the heading at release")
 	if not a.paper.waves.is_empty():
@@ -183,8 +207,14 @@ func test_waves() -> void:
 
 func test_vault_and_guard() -> void:
 	var a := fresh()
-	a._spawn_item(32, ORIGIN)
-	advance(a, 70)
+	a._spawn_item(32, ORIGIN, true)
+	advance(a, 35)
+	check(a.coins == 0 and a.picked_count == 0 and a.items.size() == 1,
+		"an overlapping vault cannot be picked up during growth")
+	advance(a, 2)
+	check(a.coins == 12 and a.picked_count == 1 and a.items.is_empty(),
+		"vault is picked up after 0.6s within one tick")
+	advance(a, 65)
 	check(a.coins == 12 and a.picked_count == 1 and a.paper.bonus_t <= 0, "vault pays exactly twelve once")
 	a.pickup(33, ORIGIN)
 	advance(a, 30)
@@ -255,6 +285,7 @@ func test_split_and_fans() -> void:
 
 
 func _run() -> void:
+	test_relative_stroke()
 	test_station()
 	test_portal()
 	test_loop()
