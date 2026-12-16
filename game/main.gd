@@ -443,7 +443,7 @@ func act(cmd:String):
 				detail=Patterns.WORD_PAGE if start_snapshot.has("phrase") else arena.practice_pattern/10
 				panel=3
 			else:
-				detail=arena.practice_item/6
+				detail=start_snapshot.get("book_page",arena.practice_item/6)
 				panel=1
 			arena.queue_free()
 			arena=null
@@ -492,6 +492,10 @@ func act(cmd:String):
 			panel=2
 			detail=0
 			change("book")
+		"route_trials":
+			if scene=="book" and panel==1:
+				detail=10
+				change("book")
 		"items","bosses","medals","patterns":
 			panel=["bosses","items","medals","patterns"].find(cmd)
 			detail=0
@@ -558,7 +562,10 @@ func act(cmd:String):
 			elif cmd.begins_with("phrase"):
 				play(0,{"practice_pattern":Patterns.E.Shape.WORDS,"phrase":int(cmd.trim_prefix("phrase"))})
 			elif cmd.begins_with("try"):
-				play(0,{"practice_item":int(cmd.trim_prefix("try"))})
+				var id=int(cmd.trim_prefix("try"))
+				var selected_trial={"practice_item":id}
+				if panel==1 and detail==10 and id in [41,48,60]:selected_trial.book_page=10
+				play(0,selected_trial)
 			elif cmd.begins_with("level"):
 				selected_level=int(cmd.trim_prefix("level"))
 
@@ -995,13 +1002,62 @@ func _award_detail():
 	label("%02d / 30"%(id+1),200,704,16)
 	round_btn(289,704,"next","newer")
 
+# The last six-slot catalogue page has one new item. Use the remaining
+# space to demonstrate the three ways a flight path now activates a tool.
+func _route_trials():
+	var orange:=Color("e76621")
+	for i in 3:
+		var id:int=[60,48,41][i]
+		var y:float=229+i*135
+		hit(Rect2(26,y-62,348,124),"try"+str(id))
+		Arena.Badge.tile(self,id,Vector2(52,y),20,1.)
+		label(Arena.ITEMS[id][0],88,y-15,19,INK,-1,true)
+		label(["蓄力瞄准，冲到终点爆开","画条弯路，车尾留下火星","直飞蓄电，转弯连锁放电"][i],88,y+15,13,MUTED,-1,false,158)
+		glyph("next",Vector2(360,y),.52,MUTED)
+		line(Vector2(28,y+67),Vector2(372,y+67),RULE)
+		match id:
+			60:
+				var q:=Vector2(314,y-10)
+				draw_dashed_line(q+Vector2(-49,22),q,orange,1.4,4.)
+				plane(q+Vector2(-49,22),8,-.42,0)
+				for j in 8:
+					var v:=Vector2.from_angle(j*PI/4)
+					var t:=q+v*(21 if j%2 else 18)
+					poly([q+v*7,t,t+v.orthogonal()*5.],orange if j%2 else SUN)
+			48:
+				var q:=Vector2(290,y+11)
+				var colors:=[VIOLET,RED,SUN,MINT,SKY]
+				for j in 5:
+					var phi:=PI+.47*j
+					var p:=q+Vector2.from_angle(phi)*30
+					draw_set_transform(p,phi+PI*.5)
+					box(Rect2(-6,-4,12,8),colors[j],2,1,INK)
+					for x in [-3,2]:box(Rect2(x,-2,2,3),Color.WHITE,1)
+					draw_set_transform(Vector2.ZERO)
+				plane(Vector2(318,y-6),8,.66,0)
+			41:
+				var p:=Vector2(267,y+17)
+				path([p,p+Vector2(26,0),p+Vector2(26,-29)],INK,1.55)
+				plane(p+Vector2(26,-35),7,-PI*.5,0)
+				var v:=[p+Vector2(26,0),p+Vector2(45,5),p+Vector2(40,-15),p+Vector2(64,-23)]
+				path(v,Color("f0a900"),2.2)
+				for j in 3:disk(v[j+1],3.8,[SKY,RED,MINT][j])
+
+
 func _book_ui():
 	if panel==3:Patterns.page(self,detail)
 	elif panel==2:
 		_awards()
 	else:
 		_header("首领图鉴" if panel==0 else "道具图鉴","已击败 %d / 51"%(data.cleared/5) if panel==0 else "点按道具试飞")
-		if panel==1:
+		if panel==1 and detail==10:
+			label("航迹试飞",366,127,15,SKY,1,true)
+			_route_trials()
+		elif panel==1:
+			box(Rect2(236,106,135,37),Color("edf4ff"),18)
+			Icons.draw(self,60,Vector2(257,124),11.)
+			label("航迹试飞",312,124,14,SKY,0,true)
+			hit(Rect2(231,97,145,56),"route_trials")
 			for i in 6:
 				var y=215+i*63
 				var id=detail*6+i

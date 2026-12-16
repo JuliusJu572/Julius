@@ -7,7 +7,7 @@ const COLLECT := 4
 const LAST := 255
 const ROOM_MASK := FINISH | CLEAN | COLLECT
 const MEDAL_MASK := (1 << 30) - 1
-const TOTAL_ITEMS := 60
+const TOTAL_ITEMS := 61
 const COMPLETE_CATALOG := (1 << TOTAL_ITEMS) - 1
 
 # Stable indices for the bits stored in flight.json. Append new entries only.
@@ -41,7 +41,7 @@ const CATALOG := [
 	["身无长物", "不拾道具通过首领关"],
 
 	["六角拼图", "拾取 12 种不同道具"],
-	["全都试过", "在正式飞行中拾遍 60 种道具"],
+	["全都试过", "在正式飞行中拾遍 61 种道具"],
 	["纸飞机队", "用全部 8 架飞机完成无尽飞行"],
 	["三星入手", "在同一关集齐三颗星"],
 	["群星闪耀", "集齐一整章的 45 颗星"],
@@ -86,6 +86,8 @@ static func list_for(data: Dictionary) -> Array:
 	for id in CATALOG.size():
 		var earned := (flags & (1 << id)) != 0
 		var desc: String = CATALOG[id][1]
+		if id == 25 and earned and (int(data.get("items",0)) & COMPLETE_CATALOG) != COMPLETE_CATALOG:
+			desc = "此前已集齐全部道具"
 		if id == 29 and earned:
 			desc = "集齐全部 765 颗星"
 		result.append({"name": CATALOG[id][0], "desc": desc, "earned": earned})

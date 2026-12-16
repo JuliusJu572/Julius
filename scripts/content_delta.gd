@@ -99,7 +99,7 @@ func _compare(version:String):
 	var routes=load("res://game/routes.gd")
 	var duels=load("res://game/duel_book.gd")
 	var rules=load("res://game/rules.gd")
-	check(routes.ROOMS.size()==256 and routes.TOOLS.size()==60 and duels.ROWS.size()==51,"current tables")
+	check(routes.ROOMS.size()==256 and routes.TOOLS.size()==61 and duels.ROWS.size()==51,"current tables")
 	check(rules.ROOMS and rules.WITHDRAW and rules.ART_TOOLS and rules.DUELS,"expected the new design to be enabled")
 	if errors:return
 	summary={"before":LEGACY,"after":version,"baseline_sha256":FileAccess.get_sha256(source),
@@ -189,7 +189,7 @@ func _pickups(before:Dictionary,tools:Array):
 		check(not labels.has(id),"duplicate pickup ID")
 		labels[id]=[cells[action],cells[advice]]
 	sheet.close()
-	check(labels.size()==60,"pickup source coverage")
+	check(labels.size()==tools.size(),"pickup source coverage")
 	var rows:=[]
 	for t in tools:
 		var id:int=t.id

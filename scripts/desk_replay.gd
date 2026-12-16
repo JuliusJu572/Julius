@@ -9,7 +9,7 @@ const P := Vector2(200,350)
 const SECOND := Vector2(200,150)
 # Tool, still name, cut length, key frame, detail frame.
 const CUTS := [
-	[13,"web",148,31,57], [48,"train",100,52,62], [49,"snowball",96,43,56],
+	[13,"web",148,31,57], [48,"train",255,94,194], [49,"snowball",96,43,56],
 	[50,"sandwich",90,28,74], [51,"butterfly",104,47,59],
 	[52,"lights",140,33,57], [53,"crown",132,44,91]]
 var game
@@ -55,7 +55,7 @@ func populate(a) -> void:
 	for i in 28:
 		var x := 19+fmod(i*87+take*29,357)
 		var y := 18+fmod(i*113+take*37,573)
-		if y<86 or y>487 or x<54 or x>365: dot(a,Vector2(x,y),Vector2.DOWN.rotated(i*2.4)*9)
+		if y<86 or y>(553 if id==48 else 487) or x<54 or x>365: dot(a,Vector2(x,y),Vector2.DOWN.rotated(i*2.4)*9)
 	match id:
 		13:
 			for i in 52:
@@ -64,12 +64,16 @@ func populate(a) -> void:
 			for side in [-1,1]:
 				for j in 13: dot(a,Vector2(200+side*(112+(j*7)%49),572-20*j),Vector2(0,-49))
 		48:
-			for i in 25:
-				var x := 12+i*15
-				if absf(x-P.x)<26: continue
-				var y := P.y+34*sin((x-P.x)*PI/137)
-				dot(a,Vector2(x,y+10*sin(i*1.8)))
-				if i%2==0:dot(a,Vector2(x,y-13))
+			# Leave a flyable centre lane. The offset row is within reach of
+			# the train, beyond the glider's own collision circle.
+			for i in range(3,36):
+				var theta:=TAU*i/38.
+				var q:=Vector2(200+124*sin(theta),244+120*cos(theta))
+				dot(a,q)
+			for i in range(3,17):
+				var theta:=PI*i/17.
+				dot(a,Vector2(200+134*sin(theta),423-87*cos(theta)))
+			for i in 7:dot(a,Vector2(35+14*i,546-4*i))
 		49:
 			dot(a,P+Vector2.UP*39)
 			for i in 19:
@@ -112,8 +116,13 @@ func _path(t: float) -> Vector2:
 	match id:
 		13:q+=Vector2(57*sin(2.0*u),-44*sin(1.71*u))
 		48:
-			q.x+=125*smoothstep(.83,2.29,u)
-			q.y+=34*sin((q.x-P.x)*PI/137)
+			if u<=0:return q
+			var theta:=u*1.70
+			if theta<=TAU:q=Vector2(200+110*sin(theta),244+106*cos(theta))
+			else:
+				var w:=minf(theta-TAU,3.8)
+				q=Vector2(200+120*sin(w),423-73*cos(w))
+				q+=Vector2(120,-101)*smoothstep(5.48,6.54,u)
 		49:q+=Vector2(19*sin(3*u),-187*smoothstep(.28,2.12,u))
 		50:q=q.lerp(SECOND,smoothstep(.99,1.57,u))
 		51:q.y+=92*smoothstep(.18,1.51,u)
@@ -127,8 +136,9 @@ func _path(t: float) -> Vector2:
 func start_take() -> void:
 	id = CUTS[take][0]
 	pickups = 0
-	game.play(0,{"seed":3000+id})
-	game.practice = true
+	# Register as a trial before connecting signals, with no automatic
+	# opening pickup. The course spawns the real icon below.
+	game.play(0,{"seed":3000+id,"practice_item":-1})
 	game.change("play")
 	var a=game.arena
 	a.practice_item=id
@@ -183,7 +193,7 @@ func finish(a) -> void:
 	check(pickups==(2 if id==50 else 1),"real pickup")
 	match id:
 		13:check(saw_delay and saw_net and not a.buffs.has(13),"delayed catch and release")
-		48:check(a.kills>=20 and a.extra.train<0,"carriages")
+		48:check(a.kills>=45 and a.extra.train<0,"guided train and autonomous exit")
 		49:check(max_snow==37 and a.kills>15,"rolling growth")
 		50:check(a.kills>=32,"two presses")
 		51:check(a.kills>=22 and a.extra.flight<0,"wing pattern")

@@ -10,7 +10,7 @@ var data = {
 	"plays":0,"seconds":0.0,"kills":0,"chain":0,"recent":[],
 	"max_level":1,"cleared":0,"mastery":[0,0,0,0,0,0,0,0],
 	"music":true,"sound":true,"vibrate":true,"relative":true,"sensitivity":1.4,
-	"offset":52,"motion":true,"catalog_version":60,"items":0,"guided":false,"tint":0
+	"offset":52,"motion":true,"catalog_version":Medals.TOTAL_ITEMS,"items":0,"guided":false,"tint":0
 }
 var volatile_mode = false
 
@@ -45,16 +45,23 @@ func load_disk():
 		if not parsed is Dictionary or parsed.is_empty(): continue
 		for key in data:
 			if not parsed.has(key): continue
-			if key=="items" and parsed[key] is String and parsed[key].is_valid_int():
-				data.items=int(parsed[key]) & Medals.COMPLETE_CATALOG
+			if key=="items":
+				var mask=parsed[key]
+				if mask is String and mask.is_valid_int():mask=int(mask)
+				if (mask is int or mask is float) and mask>=0 and mask==int(mask):
+					data.items=int(mask) & Medals.COMPLETE_CATALOG
 			elif data[key] is int and (parsed[key] is float or parsed[key] is int):
 				data[key] = int(parsed[key])
 			elif typeof(data[key]) == typeof(parsed[key]):
 				data[key] = parsed[key]
-		var legacy_mask=(1<<54)-1
-		if int(parsed.get("catalog_version",54))<=54 and int(data.items)&legacy_mask==legacy_mask:
-			data.medals=int(data.medals)|(1<<25)
-		data.catalog_version=60
+		# Only the first 54-item catalog lacked a version field. A pilot
+		# may have finished collecting before the old end-of-run settlement.
+		var previous: int = data.catalog_version if parsed.has("catalog_version") else 54
+		if previous == 60 or (previous > 0 and previous <= 54):
+			var required := (1 << (60 if previous == 60 else 54)) - 1
+			if (int(data.items) & required) == required:
+				data.medals=int(data.medals)|(1<<25)
+		data.catalog_version=Medals.TOTAL_ITEMS
 		_normalise()
 		_using_backup = file != path
 		break
@@ -66,7 +73,7 @@ func save():
 	if not file:
 		push_error("Could not open temporary save")
 		return
-	# JSON.parse reads numbers as doubles. Bit 53 and bit 0 must coexist.
+	# JSON.parse reads numbers as doubles. Bit 60 and bit 0 must coexist.
 	var checkpoint:Dictionary=data.duplicate()
 	if int(checkpoint.items)>=(1<<53):checkpoint.items=str(checkpoint.items)
 	var stored := file.store_string(JSON.stringify(checkpoint, "", true, true))

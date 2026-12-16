@@ -64,6 +64,7 @@ const FACES=[
 	preload("res://emoji/1f60c.png"),
 	preload("res://emoji/1f62e.png"),
 	preload("res://emoji/1f929.png"),
+	preload("res://emoji/1f92f.png"), # 🤯
 ]
 const EDGE=Color("37394a")
 const LIFE=.72
@@ -147,6 +148,7 @@ static func rail(c,a,center:=756.):
 	var slots=[]
 	for id in a.durations:
 		if a.buffs.has(id):slots.append([id,a.buffs[id]/a.durations[id]])
+	if a.jet.charging:slots.append([60,a.jet.left(a)/a.jet.WIND])
 	if a.paper.charge>0:slots.append([30,a.paper.charge/.8])
 	for area in a.pools:
 		if area.kind==4:slots.append([4,area.t/2.])

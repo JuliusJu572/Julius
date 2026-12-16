@@ -47,6 +47,8 @@ static func choose_power(a) -> int:
 		if a.level>=6 and a.rng.randf()<.18:return a.rng.randi_range(36,a.ITEMS.size()-1)
 		if a.level < 50 or a.rng.randf() < .8:
 			return ROOM_POOL[a.rng.randi_range(0, COUNTS[tier]-1)]
+	elif a.content_rng.randf()<.072:
+		return 60
 	elif a.rng.randf() < .64:
 		return CLASSICS[a.rng.randi_range(0,10)]
 	if a.rng.randf()<.45:
@@ -59,11 +61,18 @@ static func choose_power(a) -> int:
 
 static func available(a, id: int) -> bool:
 	if a.items.size() >= (1 if a.level and not a.boss else 3): return false
-	if id>=54:
-		for active in a.buffs:
-			if active>=54:return false
+	if id in [24,27,60] and a.jet.busy():return false
+	if id==60:
+		if a.buffs.has(24) or a.buffs.has(27):return false
 		for obj in a.items:
-			if obj.id>=54:return false
+			if obj.id in [24,27]:return false
+		if a.director.pending:return false
+	if id in [24,27] and a.items.any(func(it):return it.id==60):return false
+	if id>=54 and id<=59:
+		for active in a.buffs:
+			if active>=54 and active<=59:return false
+		for obj in a.items:
+			if obj.id>=54 and obj.id<=59:return false
 	if not a.level and a.practice_item<0 and id==21 and (a.boss or a.director.pending or a.director.eta<4.6):return false
 	if id in [4,6,13,14,19,24,33] or id>=36:
 		if a.buffs.has(id): return false

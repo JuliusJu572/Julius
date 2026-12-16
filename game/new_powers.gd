@@ -1,7 +1,8 @@
 extends RefCounted
 ## Additional paper tools. Arena owns the buff clock, ink, pickup rewards and contact.
 ## Each tool has one slot. Repeated pickups restart it without accumulating emitters.
-const DURATION := {39: 4.4, 41: 3.8, 45: 6.4, 46: 4.3, 52: 4.8, 53: 5.8}
+const PaperTrain := preload("res://game/paper_train.gd")
+const DURATION := {39: 4.4, 41: 3.8, 45: 6.4, 46: 4.3, 48: PaperTrain.LIFE, 52: 4.8, 53: 5.8}
 const F := preload("res://game/feedback.gd")
 const CENTER := Vector2(200, 310)
 const PHOTO := Vector2(100, 60)
@@ -22,8 +23,7 @@ var seed := Vector2.ZERO
 var petals: Array = []
 var blooms := 0
 var sprout := 0.0
-var thunder := 0.0
-var bolt := Vector2.ZERO
+var cloud:=preload("res://game/turn_cloud.gd").new()
 var bubbles: Array = []
 var shutter := 0.0
 var frame := Rect2()
@@ -40,8 +40,9 @@ var target := Vector2.ZERO
 var start := Vector2.ZERO
 var fall := 0.0
 var hit_cd := 0.0
-var station := Vector2.ZERO
-var train := -1.0
+var convoy:=PaperTrain.new()
+var train:float:
+	get:return convoy.age if convoy.active else -1.
 var ball := Vector2.ZERO
 var roll := Vector2.ZERO
 var snow := 0.0
@@ -94,7 +95,7 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 			blooms = 5
 			sprout = 0.0
 		41:
-			thunder = 0.0
+			cloud.start(a)
 		42:
 			bubbles.clear()
 			var x := clampf(p.x, 52, 348)
@@ -119,9 +120,7 @@ func activate(a, id: int, p: Vector2, scale_t: float) -> void:
 		47:
 			comets = 3
 			_aim(a)
-		48:
-			station = p
-			train = 0.0
+		48:convoy.start(a)
 		49:
 			ball = p
 			snow = 12.0
@@ -145,6 +144,8 @@ static func _sample(d:Dictionary)->bool:
 
 
 func break_path(a):
+	convoy.reset_at(a.player)
+	cloud.break_path(a)
 	ruler_tip = a.player
 	previous = a.player
 	remainder = 0.
@@ -249,17 +250,6 @@ func _helix(at: float, side: float) -> Vector2:
 	return spool + axis*at + axis.orthogonal() * (side*34*sin(at*.036))
 
 
-# Three cars share a rail through the actual pickup. The nearest edge is
-# the entrance. A later car can catch an arrival missed by the locomotive.
-func _rail(x: float) -> Vector2:
-	return Vector2(x,clampf(station.y+34*sin((x-station.x)*PI/137),11,609))
-
-
-func _car(at: float, i: int) -> Vector2:
-	var x := at-20-34*i
-	return _rail(x if station.x<=200 else 400-x)
-
-
 func _bread(u: float) -> float:
 	return 8+99*(1-smoothstep(0,.86,1-u))
 
@@ -326,13 +316,7 @@ func step(a, dt: float) -> void:
 				seed = q
 				blooms -= 1
 			else: blooms=0
-	if a.buffs.has(41):
-		thunder -= dt
-		if thunder <= 0:
-			thunder += .90
-			bolt = a.nearest(a.player)
-			_sweep(a, Vector2(bolt.x, 0), bolt, 6)
-			a.burst(bolt, 28, F.AMBER)
+	cloud.step(a,dt)
 	for i in range(bubbles.size()-1, -1, -1):
 		var bubble = bubbles[i]
 		bubble.age += dt
@@ -360,11 +344,7 @@ func step(a, dt: float) -> void:
 			a.burst(target, 63, F.RED)
 			comets -= 1
 			if comets > 0: _aim(a)
-	if train>=0:
-		var previous_train := train
-		train += 261*dt
-		for i in 3: _sweep(a,_car(previous_train,i),_car(train,i),12)
-		if train>508: train = -1
+	if convoy.active:convoy.step(a,dt)
 	if snow>0:
 		var from := ball
 		var before: int = a.kills
@@ -441,18 +421,7 @@ func draw(a) -> void:
 			var v := Vector2.from_angle(i*TAU/5 + t*.6)
 			a.disk(p+v*(6+16*t), 6, Color(F.PINK, 1-t))
 		a.disk(p,5,Color(F.AMBER,1-t))
-	if a.buffs.has(41) and thunder > .53:
-		var c := clampf((thunder-.53)*4,0,1)
-		var path := [Vector2(bolt.x,0)]
-		for i in range(1,6): path.append(Vector2(bolt.x+(-5 if i%2 else 5), bolt.y*i/6.0))
-		path.append(bolt)
-		a.path(path, Color(F.INK,c), 6)
-		a.path(path, Color(F.AMBER,c), 3.2)
-		a.sparkle(bolt, 17, Color(F.AMBER,c))
-		var cloud := Vector2(bolt.x,clampf(bolt.y-67,20,598))
-		for offset in [Vector2(-10,1),Vector2(0,-4),Vector2(11,1)]:
-			a.disk(cloud+offset,9,Color(F.INK,c))
-		a.poly([cloud+Vector2(-6,0),cloud+Vector2(7,-4),cloud+Vector2(-3,14)],Color(F.AMBER,c))
+	cloud.draw(a)
 	for b in bubbles:
 		a.draw_rect(Rect2(b.p+Vector2(-3,15),Vector2(6,6)),F.ICE)
 		a.disk(b.p, 16, Color(F.ICE, .11))
@@ -509,7 +478,6 @@ func draw(a) -> void:
 		a.disk(p, 10, F.RED)
 		a.poly([p+n*.62,p-n*.62,p-dir*39], F.AMBER)
 		a.disk(p, 6, F.AMBER)
-	if train>=0: _draw_train(a)
 	if snow>0:
 		var tilt: float = 2*PI*a.elapsed if a.view_motion else -.3
 		a.draw_set_transform(ball,tilt,Vector2.ONE*snow)
@@ -563,29 +531,3 @@ func draw(a) -> void:
 		a.draw_set_transform(Vector2.ZERO)
 	if prize>0 and a.view_motion:
 		a.glyph("coin",earned_at+Vector2(0,-42-(.45-prize)*66),.8)
-
-
-func _draw_train(a) -> void:
-	var forward := 1.0 if station.x<=200 else -1.0
-	for j in 20:
-		var q := _rail(20*j)
-		var end := _rail(20*j+9)
-		a.line(q,end,Color(F.BLUE,.42),1.8)
-	for i in range(2,-1,-1):
-		var q := _car(train,i)
-		if q.x < -20 or q.x > 420: continue
-		var heading := q.angle_to_point(_rail(q.x+6))
-		a.draw_set_transform(q,heading,Vector2(forward,1))
-		a.box(Rect2(-15,-9,30,17),F.BLUE if i==0 else F.ICE,4,1.5,F.INK)
-		a.poly([Vector2(-11,-5),Vector2(8,0),Vector2(-11,4),Vector2(-6,0)],Color.WHITE)
-		if i==0:
-			a.box(Rect2(-14,-17,15,15),F.BLUE,3,1.5,F.INK)
-			a.box(Rect2(-11,-14,9,8),Color.WHITE,2)
-			a.line(Vector2(9,-9),Vector2(9,-15),F.INK,5)
-			a.line(Vector2(5,-15),Vector2(13,-15),F.INK,3)
-			a.disk(Vector2(12,-2),3,F.AMBER)
-		for x in [-8,8]:
-			if i>0: a.box(Rect2(x-4,-5,8,7),Color.WHITE,1)
-			a.disk(Vector2(x,8),4.8,F.INK)
-			a.disk(Vector2(x,8),2,F.AMBER)
-		a.draw_set_transform(Vector2.ZERO)

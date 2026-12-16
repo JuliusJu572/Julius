@@ -1,7 +1,7 @@
 extends RefCounted
-## The 60 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
+## The 61 pickup symbols, in Arena.ITEMS order. Hand-drawn paths on a 24 × 24 grid.
 ## Render the curves at the actual display scale once, then reuse the textures.
-const COUNT := 60
+const COUNT := 61
 # The collection proof displays all marks at three sizes in one draw. Retain
 # those texture references until the canvas has submitted its commands.
 const CACHE_LIMIT := COUNT * 4
@@ -318,6 +318,13 @@ static func _mark(id:int) -> String:
 				s += _rotate(_path([VIOLET,PINK,BLUE][k],"M12 0.6L18 5L16 10.1L12 13L7.9 10.1L6 5Z")
 					+ _path(WHITE,"M12 3.1L14.8 6.8L12 9.8L9.2 6.8Z"),k*120.)
 			s += _dot(INK,12,12,3.1)+_dot(AMBER,12,12,1.35)
+		60: # Split orange dart in a charcoal fold, with two ignition streaks.
+			s = _line(HOT,2.3,"M3.9 9.2L9.2 6.3M5.9 16.9L2.9 18.5")
+			s += _line(AMBER,2.2,"M2 13.8L6.3 11.5")
+			s += _path(INK,"M5.9 10.8L20.9 5L16 20.1L12.4 14.3Z")
+			s += _path(HOT,"M7.6 10.9L20.9 5L12.9 13.1Z")
+			s += _path(AMBER,"M13.4 13.7L20.9 5L16 18.3Z")
+			s += _path(WHITE,"M10.1 17.8L12.4 13L18.8 7.3L13.6 14.2Z")
 	return s
 
 

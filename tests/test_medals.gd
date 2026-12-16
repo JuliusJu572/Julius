@@ -58,7 +58,14 @@ func test_thresholds() -> void:
 func test_catalogue() -> void:
 	var profile := Profile.new()
 	profile.volatile_mode = true
-	profile.data.items = Medals.COMPLETE_CATALOG
+	check(Medals.TOTAL_ITEMS==61 and Medals.COMPLETE_CATALOG==(1<<61)-1, "all 61 stable pickup bits")
+	for missing in [0,53,59,60]:
+		profile.data.items = Medals.COMPLETE_CATALOG ^ (1 << missing)
+		check("全都试过" not in profile.reward(flight(0,1,1,9.),false), "missing item %d"%missing)
+		check(not Medals.list_for(profile.data)[25].earned,"new profile still collecting")
+	profile.data.items |= 1 << 60
+	check("全都试过" in profile.reward(flight(0,1,1,9.),false), "pick up item 60 last")
+	check("全都试过" not in profile.reward(flight(0,1,1,9.),false), "award once only")
 	for pilot in 8:
 		var run := flight(0, 1, 10, 305)
 		run.pilot = pilot

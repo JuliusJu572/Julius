@@ -73,11 +73,20 @@ func _initialize() -> void:
 	_check(readback.data.pilot == 7 and readback.data.best_by.size() == 8, "range and array guards")
 	_check(not readback.data.has("unknown") and readback.data.recent.is_empty(), "reject malformed checkpoint")
 
-	for mask in [(1<<48)-1, (1<<53)|1, (1<<54)-1]:
+	for mask in [(1<<48)-1, (1<<53)|1, (1<<54)-1, (1<<60)-1, (1<<60)|1, (1<<61)-1]:
 		var catalog:=_fresh()
 		catalog.data.items=mask
 		catalog.save()
-		_check(_fresh().data.items==mask and catalog.data.items is int,"catalog round trip %d"%mask)
+		var restored:=_fresh()
+		_check(restored.data.items==mask and catalog.data.items is int,"catalog round trip %d"%mask)
+		_check(restored.data.catalog_version==61,"catalog version")
+		if mask>=(1<<53):
+			var raw:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(_path))
+			_check(raw.items is String and raw.items==str(mask),"exact decimal mask")
+	for invalid in [-1, "-1", "1.25", 1.25, [], null]:
+		_set_primary(JSON.stringify({"catalog_version":60,"items":invalid}))
+		var rejected:=_fresh()
+		_check(rejected.data.items==0 and not Profile.Medals.list_for(rejected.data)[25].earned,"invalid collection cannot grant a medal")
 	for suffix in ["", ".tmp", ".bak"]:
 		if FileAccess.file_exists(_path + suffix):
 			_check(DirAccess.remove_absolute(_path + suffix) == OK, "clean up temporary profile")

@@ -97,9 +97,9 @@ func geometry() -> void:
 	for p in [Vector2(246,408),Vector2(246,117),Vector2(112,220)]: dot(a,p)
 	a.pickup(41,ORIGIN)
 	advance(a,1)
-	check(a.kills == 2 and a.extra.bolt == Vector2(246,408), "thunder strikes a single column")
+	check(a.kills == 1 and a.extra.cloud.bolt == Vector2(246,408), "thunder picks the nearest active dot and spares the column")
 	advance(a,57)
-	check(a.kills == 3, "thunder retargets on the second strike")
+	check(a.kills == 1 and a.extra.cloud.chains==0, "staying still cannot chain lightning")
 	a.free()
 	a = fresh()
 	dot(a,Vector2(200,312))
@@ -159,17 +159,27 @@ func geometry() -> void:
 
 
 func paper_toys() -> void:
-	for x in [165,235]:
-		var a := fresh()
-		var rail := Vector2(x,310)
-		dot(a,rail)
-		dot(a,rail+Vector2.UP*44)
-		a.pickup(48,rail)
-		advance(a,48)
-		check(a.kills==1,"train crosses pickup from the closer edge")
-		dot(a,rail)
-		advance(a,75)
-		check(a.kills==2 and a.extra.train<0,"later carriage clears a new visitor")
+	for side in [-1.,1.]:
+		var a:=fresh()
+		a.pickup(48,a.player)
+		advance(a,20)
+		var delta:=Vector2(side*120,-150)
+		var across:=delta.normalized().orthogonal()
+		dot(a,ORIGIN+delta*.55+across*14.)
+		dot(a,ORIGIN+delta*.55+across*31.)
+		a.begin_drag(ORIGIN)
+		a.drag_to(ORIGIN+delta,delta/a.sensitivity)
+		a.end_drag()
+		advance(a,3)
+		check(a.kills==1 and a.extra.convoy.cars.size()==5,"train follows a diagonal flick")
+		dot(a,ORIGIN+delta*.55)
+		advance(a,1)
+		check(a.kills==2,"a delayed pursuer meets a carriage")
+		a.buffs[48]=.01
+		advance(a,1)
+		check(a.extra.convoy.leaving and a.extra.train>=0,"exit keeps the moving consist")
+		advance(a,190)
+		check(a.extra.train<0 and a.kills==2,"tail clears the field without a second award")
 		a.free()
 	var a := fresh()
 	for i in 10: dot(a,ORIGIN+Vector2(0,-40-22*i))
@@ -241,10 +251,10 @@ func pools() -> void:
 	var a := fresh()
 	var seen := {}
 	for i in 3600: seen[Arena.Tempo.choose_power(a)]=true
-	for id in range(48,60):
+	for id in range(48,61):
 		check(seen.has(id),"power %d obtainable in endless"%id)
 		check((id in Arena.Tempo.BOSS_POOL)==(id<52),"boss pool %d"%id)
-	for id in range(54,60):
+	for id in range(54,61):
 		var room: Dictionary = Routes.ROOMS[Routes.TOOLS[id].first]
 		check(room.forced.has(id),"introduced in the intended room %d"%id)
 	var data: Dictionary = Profile.new().data
@@ -258,10 +268,13 @@ func pools() -> void:
 	data.medals=0
 	data.items=(1<<54)-1
 	medals.normalise(data)
-	check((int(data.medals)&(1<<25))==0,"new catalog requires all 60")
+	check((int(data.medals)&(1<<25))==0,"new profile cannot claim the old 54 threshold")
 	data.items=(1<<60)-1
 	medals.normalise(data)
-	check((int(data.medals)&(1<<25))!=0,"complete 60-item catalog")
+	check((int(data.medals)&(1<<25))==0,"new catalog requires all 61")
+	data.items|=1<<60
+	medals.normalise(data)
+	check((int(data.medals)&(1<<25))!=0,"complete 61-item catalog")
 	a.free()
 	var path := "user://catalog_test_%d_%d.json" % [OS.get_process_id(),Time.get_ticks_usec()]
 	var legacy := Profile.new()
@@ -270,29 +283,29 @@ func pools() -> void:
 	file.store_string(JSON.stringify({"items":str((1<<54)-1),"medals":0}))
 	file.close()
 	legacy.load_disk()
-	check(legacy.data.catalog_version==60 and (legacy.data.medals & (1<<25))!=0,"legacy 54 credit on load")
+	check(legacy.data.catalog_version==61 and (legacy.data.medals & (1<<25))!=0,"legacy 54 credit on load")
 	legacy.data.items |= (1<<59)
 	legacy.save()
 	var current := Profile.new()
 	current.path = path
 	current.load_disk()
 	check(current.data.items==legacy.data.items and (current.data.medals & (1<<25))!=0,"old collection with 59")
-	current.data.items=1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)
+	current.data.items=1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)|(1<<60)
 	current.data.medals=0
 	current.save()
 	var sparse := Profile.new()
 	sparse.path = path
 	sparse.load_disk()
 	check(JSON.parse_string(FileAccess.get_file_as_string(path)).items is String,"high bits saved as a decimal string")
-	check(sparse.data.items==(1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)),"sparse 60-bit set in a new instance")
+	check(sparse.data.items==(1|(1<<18)|(1<<46)|(1<<53)|(1<<54)|(1<<59)|(1<<60)),"sparse 61-bit set in a new instance")
 	for suffix in ["",".bak",".tmp"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 
 
 func lifecycle() -> void:
-	check(Arena.ITEMS.size() == 60 and Routes.TOOLS.size() == 60, "item count")
+	check(Arena.ITEMS.size() == 61 and Routes.TOOLS.size() == 61, "item count")
 	var names := {}
-	for id in range(36,60):
+	for id in range(36,61):
 		var a := fresh()
 		var desc: Array = Arena.ITEMS[id]
 		var spec:Dictionary=Routes.TOOLS[id]
@@ -314,7 +327,7 @@ func lifecycle() -> void:
 	var all := fresh()
 	for j in 155: dot(all,Vector2(18+30*(j%13),20+48*(j/13)), j%10)
 	for i in 3:
-		for id in range(36,60): all.pickup(id,ORIGIN)
+		for id in range(36,61): all.pickup(id,ORIGIN)
 	advance(all,420)
 	check(not all.done and all.kills+all.dots.size() == 155, "dense overlapping tools count each point once")
 	check(all.extra.pins.is_empty() and all.extra.bubbles.is_empty() and all.extra.petals.is_empty()
@@ -344,6 +357,13 @@ func sheet(file: String) -> void:
 		if index==13:
 			for k in 8: dot(a,ORIGIN-Vector2(0,36+19*k),k)
 		a.pickup(36+index,a.player)
+		if index == 12:
+			a.begin_drag(ORIGIN)
+			for j in 48:
+				var q:=Vector2(200+103*sin(.069*j),279+109*cos(.069*j))
+				a.drag_to(q,(q-a.target)/a.sensitivity)
+				a.step(DT)
+			a.end_drag()
 		if index == 9:
 			for j in 3:
 				a.player += Vector2(-52,-44)

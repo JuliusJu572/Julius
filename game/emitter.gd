@@ -68,8 +68,12 @@ var _ends := LIFE
 var _gap_sign := 1.
 var skipped := 0
 var last_skip := {}
-const GAP_N := [28,36,44]
-const GAP_WIDTH := [104.,86.,72.]
+# Keep the 0.6.1 endpoint rays (two omitted margins on a 59/73/87 grid).
+# Only resample the body. Even counts put a seam exactly opposite the arrow.
+# At r=90 the standard pitch is 29.5, leaving 17.3 for the aircraft centre
+# even with the largest two cores. Every bead still has its normal hit area.
+const GAP_N := [14,18,20]
+const GAP_WIDTH := [360.*10/59,360.*8/73,360.*8/87]
 const GAP_TURN := [10.,15.,18.]
 const GAP_SPEED := [122.,140.,152.]
 const GAP_PERIOD := [1.18,1.08,.98]
@@ -659,13 +663,15 @@ static func gap_mark(a,p:Vector2,axis:float,spacing:int) -> void:
 	var v := Vector2.from_angle(axis)
 	for sign in [-1.,1.]:
 		var edge := v.rotated(sign*half)
-		var end := p+edge*33
-		var mark := [end-edge*8,end,end+edge.orthogonal()*sign*6]
+		# Stagger bracket and arrow radii so the restored, narrower opening
+		# remains legible on a small phone and in the practice thumbnail.
+		var end := p+edge*38
+		var mark := [end-edge*6,end,end+edge.orthogonal()*sign*4]
 		a.path(mark,Color.WHITE,4.1)
 		a.path(mark,color,2.2)
-	var tip := p+v*35
-	var wing := v.orthogonal()*5
-	var arrow := [tip-v*7+wing,tip,tip-v*7-wing]
+	var tip := p+v*30
+	var wing := v.orthogonal()*4.5
+	var arrow := [tip-v*6+wing,tip,tip-v*6-wing]
 	a.path(arrow,Color.WHITE,4.4)
 	a.path(arrow,color,2.4)
 

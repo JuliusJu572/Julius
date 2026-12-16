@@ -6,7 +6,8 @@ const Profile := preload("res://game/profile.gd")
 const Album := preload("res://game/album.gd")
 const Medals := preload("res://game/medals.gd")
 const OLD_FULL := (1 << 54) - 1
-const FULL := (1 << 60) - 1
+const SIXTY := (1 << 60) - 1
+const FULL := (1 << 61) - 1
 const TROPHY := 1 << 25
 const SLOTS := [2, 0, 3, 1]
 var checks := 0
@@ -81,7 +82,7 @@ func check_gallery(data: Dictionary):
 
 func fresh_and_midgame():
 	var fresh := read("first.json")
-	check(fresh.data.max_level == 1 and fresh.data.items == 0 and fresh.data.catalog_version == 60, "empty installation")
+	check(fresh.data.max_level == 1 and fresh.data.items == 0 and fresh.data.catalog_version == 61, "empty installation")
 	check(not FileAccess.file_exists(file("first.json")), "load never creates a checkpoint")
 	write("start.json", '{"items":0,"max_level":1,"unlocked":3,"pilot":0,"coins":0}')
 	var start := read("start.json")
@@ -99,12 +100,12 @@ func fresh_and_midgame():
 	check(mid.data.best == 113.25 and mid.data.best_by[3] == 113.25 and mid.data.mastery[3] == 701, "times and mastery")
 	check(not mid.data.relative and not mid.data.motion and (mid.data.medals & (1<<10))!=0, "settings and non-derived medal")
 	check((mid.data.medals & TROPHY)==0, "partial old catalog has no complete award")
-	mid.data.items |= (1<<53) | (1<<54) | (1<<59)
+	mid.data.items |= (1<<53) | (1<<54) | (1<<59) | (1<<60)
 	mid.save()
 	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(file("middle.json")))
 	check(raw.items is String and raw.items == str(mid.data.items), "high mask is exact decimal text")
 	var reread := read("middle.json")
-	check(reread.data.items == (numeric | (1<<53) | (1<<54) | (1<<59)), "new process sees both ends of sparse mask")
+	check(reread.data.items == (numeric | (1<<53) | (1<<54) | (1<<59) | (1<<60)), "new process sees both ends of sparse mask")
 	check(reread.data.room_stars == payload.room_stars and reread.data.coins == 138, "saving new bits leaves old progress alone")
 
 
@@ -142,19 +143,31 @@ func gallery_and_backup():
 
 func award_boundary():
 	# Old complete profiles might not have performed a post-pickup settlement.
-	for variant in ["untagged","54","60"]:
+	for variant in ["untagged","54","60","61"]:
 		var payload := {"items":str(OLD_FULL),"medals":0}
 		if variant!="untagged":payload.catalog_version=int(variant)
 		var name: String = variant+".json"
 		write(name,JSON.stringify(payload))
 		var p := read(name)
-		check(p.data.catalog_version==60 and ((p.data.medals & TROPHY)!=0)==(variant!="60"), "54-item boundary " + variant)
+		check(p.data.catalog_version==61 and ((p.data.medals & TROPHY)!=0)==(variant in ["untagged","54"]), "54-item boundary " + variant)
 		p.save()
 		var again := read(name)
 		check((again.data.medals & TROPHY)==(p.data.medals & TROPHY), "migration stable after save " + variant)
-	write("sixty.json", JSON.stringify({"catalog_version":60,"items":str(FULL),"medals":0}))
+	write("sixty.json", JSON.stringify({"catalog_version":60,"items":str(SIXTY),"medals":0}))
 	var complete := read("sixty.json")
-	check(complete.data.items==FULL and (complete.data.medals & TROPHY)!=0, "award full 60-item collection")
+	check(complete.data.items==SIXTY and (complete.data.medals & TROPHY)!=0, "award full legacy 60-item collection without inventing item 60")
+	check("此前" in Medals.list_for(complete.data)[25].desc, "legacy credit distinguishes the old requirement")
+	complete.save()
+	var migrated := read("sixty.json")
+	check(migrated.data.catalog_version==61 and migrated.data.items==SIXTY and (migrated.data.medals & TROPHY)!=0, "retain earned award after another load")
+	migrated.data.items |= 1<<60
+	migrated.save()
+	var updated := read("sixty.json")
+	check(updated.data.items==FULL and "61" in Medals.list_for(updated.data)[25].desc, "last item caught after upgrading")
+	for entry in [[60,SIXTY^1,false],[61,SIXTY,false],[61,FULL^1,false],[61,FULL,true]]:
+		write("boundary.json",JSON.stringify({"catalog_version":entry[0],"items":str(entry[1]),"medals":0}))
+		var p := read("boundary.json")
+		check(p.data.items==entry[1] and ((p.data.medals & TROPHY)!=0)==entry[2], "completion threshold %s"%[entry])
 
 
 func _initialize():

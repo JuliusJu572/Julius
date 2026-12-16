@@ -18,7 +18,7 @@ def literal(obj):
 def table(name, data):
     return 'const '+name+' := [\n'+''.join('\t'+literal(row)+',\n' for row in data)+']\n'
 
-tools = read('pickups',60,0)
+tools = read('pickups',61,0)
 rooms = read('rooms',255,1)
 data=[{}]
 for row in rooms:
@@ -55,7 +55,7 @@ for row in tools:
     if i==20:info="让散球倒退"
     if i==7:info="离开再回到灯下，清场一次"
     if i==15:info="引追兵进圈，困住五颗即爆开"
-    specs.append(dict(id=i, name=row[2], tip=info, role=row[3], first=int(row[4]), boss=bool(int(row[5])), side=row[6],control=i in [24,27], lifetime=row[8], copy=bool(int(row[9])), effect=row[10], sound=i if i<54 else [10,29,35,13,45,26][i-54]))
+    specs.append(dict(id=i, name=row[2], tip=info, role=row[3], first=int(row[4]), boss=bool(int(row[5])), side=row[6],control=i in [24,27,60], lifetime=row[8], copy=bool(int(row[9])), effect=row[10], sound=i if i<54 else [10,29,35,13,45,26,30][i-54]))
 out+=table('TOOLS',specs)
-out+='const ITEMS := [\n'+''.join(f'\t[TOOLS[{i}].name,TOOLS[{i}].tip],\n' for i in range(60))+']\n'
+out+='const ITEMS := [\n'+''.join(f'\t[TOOLS[{i}].name,TOOLS[{i}].tip],\n' for i in range(len(specs)))+']\n'
 (root/'game/routes.gd').write_text(out,encoding='utf-8')

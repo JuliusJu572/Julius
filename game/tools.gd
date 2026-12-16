@@ -18,7 +18,7 @@ var ice := Vector2.INF
 
 
 func activate(a,id:int,p:Vector2,scale_t:float):
-	if id>=54:
+	if DURATION.has(id):
 		draft.start(a,id,p,scale_t)
 		return
 	fields.activate(a,id,p)

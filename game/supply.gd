@@ -35,7 +35,9 @@ func _legal(a,id:int,scripted:=false)->bool:
 	if a.buffs.has(id):return false
 	for it in a.items:
 		if it.id==id and (a.stage.boss or not scripted):return false
-	if id>=54:
+	if spec.control and a.jet.busy():return false
+	if id==60 and (a.buffs.has(24) or a.buffs.has(27) or a.stage.time-a.elapsed<1.6):return false
+	if id>=54 and id<=59:
 		if not Policy.ART_TOOLS:return false
 		for active in a.buffs:
 			if active>=54:return false

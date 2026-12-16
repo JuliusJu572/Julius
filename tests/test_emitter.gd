@@ -370,7 +370,7 @@ func trial(shape: int, phrase := 0) -> Arena:
 
 func test_catalog() -> void:
 	var names := {}
-	var sizes := [14,20,15,10,1,12,36,51,42,36,32,24,20,26,60,51,44,55,54,30,7,14,28,44,25,36,19,42,30,21]
+	var sizes := [14,20,15,10,1,12,18,51,42,36,32,24,20,26,60,51,44,55,54,30,7,14,28,44,25,36,19,42,30,21]
 	var counts := [9,8,9,10,90,36,5,6,8,9,9,12,10,9,7,8,8,8,7,10,22,13,9,8,9,8,11,7,8,12]
 	for column in [Emitter.TITLES, Emitter.PACE, Emitter.RATINGS, Emitter.CADENCE]:
 		check(column.size() == 50, "catalog covers every formation")
@@ -420,12 +420,12 @@ func test_gap_and_words() -> void:
 	for beat in 3:
 		var rays: PackedVector2Array = e._velocities()
 		var axis := Vector2.from_angle(e.previous_gap+beat*deg_to_rad(15))
-		check(rays.size() == 36 and Array(rays).all(func(v): return absf(v.length()-140)<.01),
-			"one regular 36-dot front")
+		check(rays.size() == 18 and Array(rays).all(func(v): return absf(v.length()-140)<.01),
+			"one regular 18-dot front")
 		var clear := true
 		for v in rays:
-			if absf(axis.angle_to(v)) < deg_to_rad(42.99): clear = false
-		check(clear and absf(axis.angle_to(rays[0])-deg_to_rad(43))<.001, "real traversable opening shifts by 15 degrees")
+			if absf(axis.angle_to(v)) < TAU*4/73-.00001: clear = false
+		check(clear and absf(axis.angle_to(rays[0])-TAU*4/73)<.00001, "real traversable opening shifts by 15 degrees")
 		advance(gap, 63 if beat == 0 else 65)
 	check(e.fired == 3 and e.featured & 1, "three rotating gap fronts")
 	gap.free()

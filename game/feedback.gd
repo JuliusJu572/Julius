@@ -19,7 +19,7 @@ const HUES := [
 	BLUE, RED, AMBER, GREEN, INK, AMBER,
 	AMBER, PINK, BLUE, PINK, GREEN, AMBER, ICE, INK, VIOLET, RED, BLUE, RED,
 	BLUE, ICE, AMBER, VIOLET, GREEN, AMBER,
-	BLUE,RED,ICE,AMBER,VIOLET,PINK,
+	BLUE,RED,ICE,AMBER,VIOLET,PINK,Color("ed601a"),
 ]
 
 class Accent:
@@ -259,7 +259,7 @@ static func _draw_one(c: Node2D, id: int, p: Vector2, a: float, t: float) -> voi
 				var v := Vector2.from_angle(2.2+i*.24)
 				_blade(c,p-v*(28+46*(1-launch)),v,21*weight,5*weight,color)
 		48:
-			var dir := Vector2.RIGHT if p.x<=200 else Vector2.LEFT
+			var dir := Vector2.from_angle(a)
 			for j in 3:
 				_chevron(c,p+dir*(12*j-28+58*launch),dir,7*weight,color)
 		49:

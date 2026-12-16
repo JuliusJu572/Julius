@@ -160,10 +160,22 @@ func run():
 	check(menu.detail==9,"tenth page")
 	menu.act("try59")
 	menu.act("next_item")
+	check(menu.practice and menu.arena.practice_item==60,"next trial reaches dash")
+	menu.act("book_return")
+	check(menu.detail==10 and menu._last_page()==10,"dash page and return")
+	menu.act("try60")
+	menu.act("next_item")
 	check(menu.practice and menu.arena.practice_item==0,"cycle trial without leaving the practice room")
 	menu.act("book_return")
 	check(not menu.practice and menu.panel==1 and menu.detail==0,"return to item page")
-	for id in 60:
+	menu.act("route_trials")
+	check(menu.detail==10 and menu.scene=="book","jump straight to route tools")
+	for featured in [60,48,41]:
+		menu.act("try"+str(featured))
+		check(menu.practice and menu.arena.practice_item==featured,"featured trial")
+		menu.act("book_return")
+		check(menu.detail==10,"return to featured group")
+	for id in 61:
 		menu.act("try"+str(id))
 		var a=menu.arena
 		check(menu.practice and a.practice_item==id,"item trial %d"%id)
@@ -173,5 +185,5 @@ func run():
 	check(menu.data==before,"trial does not earn coins")
 	menu.queue_free()
 	await process_frame
-	print("UI: play, controls, retry, unlock, practice and 60 items. %d errors."%failures)
+	print("UI: play, controls, retry, unlock, practice and 61 items. %d errors."%failures)
 	quit(1 if failures else 0)

@@ -18,7 +18,7 @@ func check(condition:bool,why:String):
 
 
 func verify():
-	check(Icons.COUNT==60 and Feedback.HUES.size()==Icons.COUNT,"feedback and pickup count")
+	check(Icons.COUNT==61 and Feedback.HUES.size()==Icons.COUNT,"feedback and pickup count")
 	check(Badge.FACES.size()==Icons.COUNT,"one emoji per tool")
 	var seen:={}
 	for face in Badge.FACES:

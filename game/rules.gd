@@ -1,6 +1,6 @@
 extends RefCounted
 ## Internal cutovers only. No save dependency and no adaptive difficulty.
-const VERSION:=2
+const VERSION:=3
 const ROOMS:=true
 const CHOICES:=true
 const WITHDRAW:=true

@@ -57,6 +57,7 @@ var crown_until := 0.
 var last_pos := Vector2.ZERO
 
 func _relocate(to:Vector2):
+	jet.cancel()
 	motion_epoch+=1
 	player=to
 	target=to
@@ -106,6 +107,7 @@ const Boss = preload("res://game/boss.gd")
 const Stages = preload("res://game/stages.gd")
 const Extra=preload("res://game/new_powers.gd")
 var extra=Extra.new()
+var jet=preload("res://game/jet.gd").new()
 var durations={}
 const Badge=preload("res://game/pickup_badge.gd")
 var picked_id=-1
@@ -280,8 +282,11 @@ func setup(at:int, id:int, snapshot:Dictionary, prefs:Dictionary):
 		pickup(practice_item,player)
 		safe=1.6
 		coins=0
-		# Show the spatial effects at the same scale as an actual run.
-		for i in 24:_spawn()
+		# A dash finishes before the usual one-second spawn warning. Let
+		# players inspect three live lanes before taking off in its trial.
+		if practice_item==60:jet.practice(self)
+		else:
+			for i in 24:_spawn()
 	elif level>0 and not encounter.active:
 		_spawn_item(24 if level==1 else rng.randi_range(0,ITEMS.size()-1),Vector2(255,268))
 	if practice_pattern>=0:item_cd=INF
@@ -293,7 +298,7 @@ func begin_drag(p:Vector2):
 	if not relative: drag_to(p,Vector2.ZERO)
 
 func drag_to(p:Vector2,delta:Vector2):
-	if not touch:return
+	if not touch or jet.rushing:return
 	if buffs.has(24):
 		tricks.steer(delta)
 		return
@@ -317,6 +322,7 @@ func _collect(from:=Vector2.INF,until:=1.0):
 	var contacts:=[]
 	for item in items:
 		if elapsed+.0000001<item.ready or elapsed>=item.get("expires",INF) or item.get("resolved",false):continue
+		if (item.id==60 and (jet.busy() or buffs.has(24) or buffs.has(27))) or (item.id in [24,27] and jet.busy()):continue
 		if item.id==24 and level and item.has("group_id"):
 			if defeat_at>=0 or (not stage.boss and stage.time-elapsed<8.+2.1*int(buffs.has(21))):continue
 			if boss and (boss.hp<boss.max_hp*.55 or boss.duel and boss.duel.busy()):continue
@@ -332,6 +338,7 @@ func _collect(from:=Vector2.INF,until:=1.0):
 	for contact in contacts:
 		var item:Dictionary=contact[3]
 		if item.get("resolved",false):continue
+		if item.id in [24,27,60] and jet.busy():continue
 		var group:int=item.get("group_id",-1)
 		for i in range(items.size()-1,-1,-1):
 			var other:Dictionary=items[i]
@@ -380,6 +387,9 @@ func _stroke_to(dest:Vector2):
 		_collect(prev,cutoff)
 		if buffs.has(24):return
 		tools.stroke(self)
+		if buffs.has(48):extra.convoy.stroke(self)
+		if jet.rushing:jet.sweep(self,prev)
+		elif buffs.has(41):extra.cloud.stroke(self)
 		if buffs.has(39):extra.erase_ahead(self)
 		# A dot in an active clearing zone cannot hit during a swept drag.
 		if not pools.is_empty():paper.clear_path(self)
@@ -506,7 +516,8 @@ func pickup(id:int,p:Vector2,bonus:=false):
 		safe=maxf(safe,.28)
 	if id in [12,33]:paper.shell_age=0
 	var scale_t = (1.35 if buffs.has(21) else 1.0)
-	if id>=54:pass # Dispatched after the legacy effects.
+	if id==60:jet.arm(self)
+	elif id>=54:pass # Dispatched after the legacy effects.
 	elif id>=36:
 		extra.activate(self,id,p,scale_t)
 	elif id>=30:
@@ -746,6 +757,8 @@ func _status(dt:float):
 			pool(player,21,1.8,7)
 
 func _in_effect(d,dt:float)->bool:
+	if jet.rushing and d.warm<=0 and not d.get("unclearable",false) and player.distance_squared_to(d.p)<pow(jet.WIDTH*area_factor+d.core,2):return true
+	if extra.convoy.active and extra.convoy.clears(d):return true
 	var p:Vector2=d.p
 	if tricks.clears(self,p,d.r):return true
 	if buffs.has(3):
@@ -991,11 +1004,14 @@ func step(dt:float):
 		announce("刷新最佳纪录")
 		sound.emit("record")
 	warped=false
-	if buffs.has(24):
+	if jet.rushing:
+		jet.advance(self,dt)
+	elif buffs.has(24):
 		player=tricks.post
 		target=player
 	else:flight.advance(self)
 	if done:return
+	if jet.charging:jet.launch(self)
 	_check_defeat()
 	_status(dt)
 	if level==0 and practice_item<0 and practice_pattern<0:director.update(self,dt)
@@ -1256,6 +1272,8 @@ func _draw():
 			var tip=first-v*22
 			poly([tip,tip-v*9+v.orthogonal()*4,tip-v*9-v.orthogonal()*4],MINT)
 	tools.draw(self)
+	if extra.convoy.active:extra.convoy.draw(self)
+	jet.draw(self)
 	Brush.draw(self)
 	paper.draw(self)
 	extra.draw(self)
@@ -1283,7 +1301,7 @@ func _draw():
 		elif elapsed<item.ready:
 			growth=maxf(.05,Tempo.grow((elapsed-item.appeared)/GROWTH)) if view_motion else .72
 		elif view_motion:growth+=.024*sin(4*elapsed)
-		if item.id in [24,27] and growth>.8:ring(p,21.5,Color(Badge.tint(item.id),.55),1.15)
+		if item.id in [24,27,60] and growth>.8:ring(p,21.5,Color(Badge.tint(item.id),.55),1.15)
 		Badge.tile(self,item.id,p,(HEXTILE+1.1)*growth,item.ttl/item.life_max)
 	for d in dots:
 		if d.has("source"):continue

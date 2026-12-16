@@ -3,11 +3,12 @@ extends SceneTree
 ## Independent geometric and live-contact checks, with the normal hit radius.
 const Arena := preload("res://game/arena.gd")
 const Profile := preload("res://game/profile.gd")
+const RingTrials := preload("res://scripts/ring_trials.gd")
 const E := preload("res://game/emitter.gd")
 const Book := preload("res://game/pattern_book.gd")
 const DT := 1./60
 const CENTER := Vector2(200,264)
-const EXPECT := [[28,104,10,122,1.18,4],[36,86,15,140,1.08,5],[44,72,18,152,.98,6]]
+const EXPECT := [[14,61.01694915,10,122,1.18,4],[18,39.45205479,15,140,1.08,5],[20,33.10344828,18,152,.98,6]]
 var checks := 0
 var errors := 0
 var context := ""
@@ -99,6 +100,33 @@ func crossing(density:int, mode:int, radius:float) -> void:
 	a.free()
 
 
+func body_passes() -> void:
+	var passed:=0
+	var hit:=0
+	for spacing in 3:
+		var pitch:=RingTrials.pitch(spacing)
+		check(pitch<deg_to_rad(EXPECT[spacing][1])*.6,"primary opening stays distinct")
+		check(2.*90*sin(.5*pitch)-2.*(2.641+7.4*.468)>14.,"body clearance at r90")
+		for mode in 6:
+			for radius in [90.,110.,150.]:
+				for lane in [1,2,3]:
+					for drift in [-6.,0.,6.,INF]:
+						context="body %d/%d r%d side %d shift %s"%[spacing,mode,radius,lane,drift]
+						var a:=trial(6,spacing,mode)
+						var collision:=not is_finite(drift)
+						var result:=RingTrials.pass_front(a,spacing,mode,radius,lane,0. if collision else drift,collision)
+						check(result.authentic and result.count==EXPECT[spacing][0],"unassisted, original hit cores")
+						if collision:
+							check(result.hit and not result.passed,"aiming into the adjoining bead must be fatal")
+							hit+=result.hit
+						else:
+							check(result.passed and not result.hit and result.clearance>1.,
+								"cross from outside to inside at the requested radius")
+							passed+=result.passed
+						a.free()
+	print("Body lanes ",passed," clean passes, ",hit," intentional hits.")
+
+
 func edge() -> void:
 	context="edge"
 	var cases := 0
@@ -131,6 +159,31 @@ func edge() -> void:
 						valid=valid and fits
 	check(cases>2500 and reversals>0 and rejected<cases*.1 and valid,"no locked main opening entirely clipped")
 	print("Edges ",cases,", reversed ",reversals,", rejected before lock ",rejected)
+
+
+func placements() -> void:
+	# The narrower opening may reject an edge candidate. Exercise the real
+	# planner as well, including all retries, without preselecting a site.
+	context="placement"
+	var a:=trial(6)
+	a.dots.clear()
+	var placed:=0
+	for spacing in 3:
+		for x in [12.,200.,388.]:
+			for y in [14.,310.,606.]:
+				a.player=Vector2(x,y)
+				for value in range(9820,9852):
+					var e:=E.new()
+					e.schedule_live(value)
+					e.live=false
+					e.practice=E.Shape.GAP
+					e.density=spacing
+					e._plan(a)
+					var valid:=e.marker.is_finite() and e.marker.distance_to(a.player)>=145 and e._turn_for(e.marker,a.player)!=0
+					check(valid,"safe announced site %d/%d at %s"%[spacing,value,a.player])
+					placed+=int(valid)
+	print("Placement ",placed,"/864, edge, corner and centre pilots")
+	a.free()
 
 
 func interruptions() -> void:
@@ -223,7 +276,9 @@ func run() -> void:
 		for mode in 6:
 			for radius in [60.,90.,150.]:
 				crossing(density,mode,radius)
+	body_passes()
 	edge()
+	placements()
 	interruptions()
 	sweep()
 	live()
