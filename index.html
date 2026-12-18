@@ -9,7 +9,6 @@
   <title>Julius · 纸飞机</title>
   <link id="-gd-engine-icon" rel="icon" type="image/png" href="julius.icon.png" />
 <link rel="apple-touch-icon" href="julius.apple-touch-icon.png"/>
-
   <style>:root{color-scheme:light;font:16px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft Yahei",sans-serif;color:#202537;background:#f5f3ee}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -153,6 +152,11 @@ window.JuliusProgress = (() => {
     return seen && seen.length <= limit ? seen : '';
   }
   function record(raw) {
+    // The web backup crosses Godot's and JavaScript's decimal parsers.
+    // Keep a stable decimal representation for fractional seconds; never
+    // round integer counters or convert the string-encoded inventory mask.
+    raw = JSON.stringify(JSON.parse(raw), (_, value) =>
+      typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(14)) : value);
     latest = raw;
     if (canMirror && raw !== seen && canWrite()) {
       try {
@@ -257,6 +261,14 @@ window.JuliusProgress = (() => {
         report('请先允许此网站保存数据，再恢复备份。');
         return;
       }
+      try {
+        // Check room before the engine rotates either of the live slots.
+        localStorage.setItem(key+'.probe', envelope.payload + ' '.repeat(8192));
+        localStorage.removeItem(key+'.probe');
+      } catch (_) {
+        report('可用存储空间不足，当前进度已保留。');
+        return;
+      }
       if (!panel.open) return;
       preview(data);
       pending = envelope.payload;
@@ -295,7 +307,7 @@ window.JuliusProgress = (() => {
   <script>
     const engineSource = "julius-59a8f02ea09a5f92.js";
     const config = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"julius","experimentalVK":false,"fileSizes":{"julius.pck":14385620,"julius.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-    const assets = {"julius.wasm":{"url":"wasm-45a93fe6ef1bd879.bin","bytes":9564619},"julius.pck":{"url":"pck-d2be3c9cddf7fb5f.bin","bytes":12672259}};
+    const assets = {"julius.wasm":{"url":"wasm-45a93fe6ef1bd879.bin","bytes":9564619,"hashes":["3192dbeea5e9538a9a5601c32a6e977d6706bbe77ba014752dff91d7645974a2","e2d55f6079257e737ac425cef52b4ad0fac0f56e9621cd0b9b47334285a50902","aadfba2679624636bb40685b740bc21c5caf1954f5f4292818ddfaf9f3820312","98a64beba4ea3dc39088ab1b71ea4bb7334ce9ad054174eaabb3c1e01bb01f38","5b2609891973146df98cca22795f1f37fc141675539bf84e37b00a25444f50a3","a6e6fb7b55316352725676e4964b4eb96367fad1eb9181a15bf333e2e74f2183","d33747fae30c01134617a5e71a8d74d0a4b0db3864510cfe7af8cb0dd2af179a","5212382e646df56f76592f78bf22366e872e19aec101af403c5decf7fe4ddb7f","4fe50c46027e0c2245678572be32d5ff5785fbd0ce438666ab0708b3a7293288","6fbdc974b2b9b267ccd32ef1c83416d01d15596876323aa5e5cfb2abfca09f2f"]},"julius.pck":{"url":"pck-d2be3c9cddf7fb5f.bin","bytes":12672259,"hashes":["3fbb821f36b576b769a7014659dccfe3931fbe042c43bf26c389d4e5be1b46ba","4ee55422cccc0a8d866a71543a5afcabc4267c2b15b0f8441b04e710d42bd294","c35470d4067bff8fce31839524186ab0a740e4624e900c098c6217fb47d91aad","d055a41371e6e7dfa5b9f453dde76e0a8e1c104cf701a515b8e7f4f5177b7a68","42a6e2c477ee26552e8ac8a9cc40808580da357381b1035a11f9a61f646ea926","c8c245a89dfea81ef851a622cd61a53cbbf6217e4e69be012c96f8912b824586","50cff81f3c6a147c0c3a34255992301e82514a117be081fbf79f1215c1d9e86c","6e13ee27f2fca358376346852fc840d4deab0a0f6195ffd02482129316434690","8569dc0a3c14c2a7d55b9f4dee209cada9415d6dc7c677aa798319010c553395","2063af66f7c966efa2fe82259c67dd0f15d88ef07f6c350789b6e5988e5ae6a8","68959321f765fa395dd1e43b23883ee6eff382fc00cf1aaca50a4f1028845c81","73da891595af56ea3410ba9e77eeee540f60910d2ebf2c24210dca064a856b3b","03ca30455e6eaaffa4eb0366774ec482c172d36b3e5d1cea200b8529d15a69ba"]}};
     // The script containing Godot is wrapped with a scoped fetch function at
 // packaging time. The page's fetch, audio worklets and other URLs are untouched.
 (() => {
@@ -346,7 +358,7 @@ window.JuliusProgress = (() => {
   const total = Object.values(assets).reduce((sum, asset) => sum + asset.bytes, 0);
   const progress = (name, count) => {
     if (failure) return;
-    loaded.set(name, count);
+    loaded.set(name, Math.max(loaded.get(name) || 0, count));
     const bytes = [...loaded.values()].reduce((a, b) => a + b, 0);
     lastProgress = performance.now();
     const percent = Math.min(100, Math.floor(100 * bytes / total));
@@ -355,27 +367,118 @@ window.JuliusProgress = (() => {
     retry.hidden = true;
   };
 
-  // GitHub Pages does not let a project set Content-Encoding itself.
-  // Keep content-addressed gzip bytes so the engine stays cached on updates.
+  // Keep verified slices rather than one all-or-nothing 22 MB response.
+  // HTTP 200 is also supported so a plain static server works locally.
+  const cache = (async () => {
+    try { return await caches.open('julius-web-assets-v1'); } catch (_) { return null; }
+  })();
+  const bytesPerPart = 1024 * 1024;
+  async function matches(bytes, hash) {
+    if (!globalThis.crypto?.subtle) return true;
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('') === hash;
+  }
+  async function download(asset) {
+    const parts = new Array(asset.hashes.length);
+    const saved = await cache;
+    const key = i => new URL(asset.url + '?part=' + i, location.href).href;
+    const size = i => Math.min(bytesPerPart, asset.bytes - i * bytesPerPart);
+    const count = (i, n) => progress(key(i), Math.min(size(i), n));
+    const remember = async (i, bytes) => {
+      if (bytes.length !== size(i) || !await matches(bytes, asset.hashes[i])) throw Error('Incomplete asset');
+      parts[i] = bytes;
+      count(i, bytes.length);
+      try { if (saved) await saved.put(key(i), new Response(bytes)); } catch (_) { /* Optional cache. */ }
+    };
+    if (saved) {
+      await Promise.all(asset.hashes.map(async (hash, i) => {
+        try {
+          const item = await saved.match(key(i));
+          if (!item) return;
+          const bytes = new Uint8Array(await item.arrayBuffer());
+          if (bytes.length === size(i) && await matches(bytes, hash)) {
+            parts[i] = bytes;
+            count(i, bytes.length);
+          }
+        } catch (_) { /* Missing or evicted. */ }
+      }));
+    }
+    async function request(i) {
+      const start = i * bytesPerPart, end = start + size(i) - 1;
+      const abort = new AbortController();
+      let timeout;
+      const arm = () => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => abort.abort(), 30000);
+      };
+      try {
+        arm();
+        const response = await fetch(asset.url, {
+          headers: {Range:'bytes=' + start + '-' + end}, cache:'no-store', signal:abort.signal
+        });
+        const full = response.status === 200;
+        if (!full && (response.status !== 206 ||
+            response.headers.get('Content-Range') !== 'bytes ' + start + '-' + end + '/' + asset.bytes)) {
+          abort.abort();
+          throw Error('Invalid asset range');
+        }
+        const bytes = new Uint8Array(full ? asset.bytes : size(i));
+        const reader = response.body.getReader();
+        let cursor = 0;
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          arm();
+          bytes.set(value, cursor);
+          cursor += value.length;
+          if (!full) count(i, cursor);
+          else {
+            const last = Math.floor((cursor-1)/bytesPerPart);
+            if (last > 0) count(last-1, bytesPerPart);
+            count(last, cursor - last*bytesPerPart);
+          }
+        }
+        if (cursor !== bytes.length) throw Error('Incomplete asset');
+        if (full) {
+          for (let n = 0; n < parts.length; n++) {
+            if (!parts[n]) await remember(n, bytes.subarray(n*bytesPerPart, (n+1)*bytesPerPart));
+          }
+        } else await remember(i, bytes);
+      } finally { clearTimeout(timeout); }
+    }
+    const missing = asset.hashes.map((_,i) => i).filter(i => !parts[i]);
+    async function next() {
+      const i = missing.shift();
+      if (parts[i]) return;
+      for (let attempt=0; ; attempt++) {
+        try { await request(i); return; }
+        catch (error) {
+          if (attempt >= 2) throw error;
+          await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+        }
+      }
+    }
+    // Negotiate range support before opening parallel requests.
+    if (missing.length) await next();
+    await Promise.all(Array.from({length:3}, async () => {while (missing.length) await next();}));
+    return new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'));
+  }
   window.JuliusFetch = async (name, options) => {
     if (!Object.hasOwn(assets, name)) return fetch(name, options);
-    const asset = assets[name];
-    const response = await fetch(asset.url, options);
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    let count = 0;
-    const track = new TransformStream({
-      transform(chunk, controller) {
-        count += chunk.byteLength;
-        progress(name, count);
-        controller.enqueue(chunk);
-      },
-      flush() {
-        if (count !== asset.bytes) throw Error('Incomplete download');
-      }
-    });
-    const bytes = response.body.pipeThrough(track).pipeThrough(new DecompressionStream('gzip'));
-    return new Response(bytes, {headers:{'Content-Type':name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'}});
+    const body = await download(assets[name]);
+    return new Response(body, {headers:{'Content-Type':name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'}});
   };
+  async function removeOldParts() {
+    try {
+      const saved = await cache;
+      if (!saved) return;
+      const active = Object.values(assets).map(a => new URL(a.url, location.href).pathname);
+      for (const entry of await saved.keys()) {
+        const url = new URL(entry.url);
+        if (url.pathname.startsWith(new URL('.', location.href).pathname) && !active.includes(url.pathname)) await saved.delete(entry);
+      }
+    } catch (_) { /* Asset eviction must never affect progress. */ }
+  }
   function interrupted() { fail('游戏资源加载失败，请检查网络后重试。'); }
   function start() {
     if (!window.Engine) return interrupted();
@@ -388,7 +491,7 @@ window.JuliusProgress = (() => {
       if (!splash.hidden) interrupted();
     });
     const engine = new Engine(config);
-    engine.startGame({canvas, onExit: () => fail('游戏已退出。')}).catch(interrupted);
+    engine.startGame({canvas, onExit: () => fail('游戏已退出。')}).then(removeOldParts).catch(interrupted);
   }
   const script = document.createElement('script');
   script.onload = start;
@@ -400,4 +503,3 @@ window.JuliusProgress = (() => {
   </script>
 </body>
 </html>
-
