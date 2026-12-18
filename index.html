@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#faf8f3">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Julius 纸飞机。按住拖动，穿过彩点，借风反击。手机和电脑浏览器都能玩，进度自动保存在当前浏览器。">
+  <title>Julius · 纸飞机</title>
+  <link id="-gd-engine-icon" rel="icon" type="image/png" href="julius.icon.png" />
+<link rel="apple-touch-icon" href="julius.apple-touch-icon.png"/>
+
+  <style>:root{color-scheme:light;font:16px/1.55 system-ui,-apple-system,"PingFang SC","Microsoft Yahei",sans-serif;color:#202537;background:#f5f3ee}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;display:grid;place-items:center;height:100vh;height:100dvh;overflow:hidden;overscroll-behavior:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#paper{position:relative;overflow:hidden;isolation:isolate;width:100%;max-width:58vh;max-width:58dvh;height:100%;min-height:0;background:white;box-shadow:0 0 50px #413a2b0c}
+#canvas,#launch{position:absolute;inset:0;display:block;width:100%;height:100%;outline:none;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#canvas{cursor:crosshair}
+#launch{background:white;text-align:center}
+#launch img{position:absolute;width:100%;height:auto;top:50%;left:50%;transform:translate(-50%,-50%)}
+#loading{position:absolute;width:100%;top:66%;left:0;padding:0 20px;color:#606979;font-size:14px}
+progress{appearance:none;-webkit-appearance:none;border:0;border-radius:14px;width:48%;height:5px;overflow:hidden;background:#eff1f3}
+progress::-webkit-progress-bar{background:#eff1f3}
+progress::-webkit-progress-value{background:#0aa787;border-radius:14px}
+progress::-moz-progress-bar{background:#0aa787;border-radius:14px}
+#message{margin:8px auto;max-width:24em;line-height:1.5;font-variant-numeric:tabular-nums}
+#retry{max-width:144px}
+#notice{position:absolute;bottom:12px;left:5%;width:90%;color:#fff;background:#202537;text-align:center;padding:11px 16px;border-radius:22px;font-size:14px;pointer-events:none}
+dialog{width:min(360px,92vw);color:inherit;background:white;max-height:88vh;max-height:88dvh;padding:24px 24px 20px;border:none;border-radius:24px;box-shadow:0 12px 90px #10172926}
+dialog::backdrop{background:#20253765}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:23px}
+p{margin:12px 0 18px;color:#515d70;font-size:15px}
+button{font:inherit;font-weight:600;color:#202537;background:#f0f3f7;border:0;border-radius:24px;width:100%;padding:11px 16px;cursor:pointer;touch-action:manipulation;margin-top:8px}
+button.primary{color:#fff;background:#087b71}
+button:disabled{opacity:.5;cursor:default}
+button:active{filter:brightness(.93)}
+button:focus-visible,a:focus-visible{outline:3px solid #356cff;outline-offset:3px}
+#dismiss{line-height:0;border-radius:50%;padding:12px;width:44px;height:44px;margin:-6px -6px -6px 0}
+dl{display:flex;justify-content:space-around;gap:8px;background:#faf8f3;border-radius:14px;padding:14px 10px;margin:16px 0 12px;text-align:center}
+dt,.small,footer{font-size:13px;color:#606979}
+dd{font-size:18px;font-weight:700;margin:4px 0 0;font-variant-numeric:tabular-nums}
+#report{color:#ac4223}
+footer{text-align:center;border-top:1px solid #edf0f1;padding-top:14px;margin-top:18px}
+footer span{padding:0 6px}
+a{color:#315abc;text-decoration:none}
+@media (max-aspect-ratio: 3/4){:root{background:white}#paper{box-shadow:none}}
+@media (max-height: 470px){#loading{top:63%;font-size:12px}#message{margin:3px auto}#retry{padding:6px 14px}}
+</style>
+</head>
+<body>
+  <main id="paper">
+    <canvas id="canvas" tabindex="0" aria-label="Julius 纸飞机。单指滑动或按住鼠标左键拖动。"></canvas>
+    <section id="launch" aria-label="准备飞行">
+      <img src="julius.png" alt="Julius" width="400" height="400" draggable="false">
+      <div id="loading">
+        <progress id="bar" aria-label="游戏加载进度" max="100" value="0"></progress>
+        <p id="message" role="status">准备起飞</p>
+        <button id="retry" hidden>重新加载</button>
+        <noscript>请开启 JavaScript 后再打开游戏。</noscript>
+      </div>
+    </section>
+    <div id="notice" role="status" hidden></div>
+  </main>
+  <dialog id="saves" aria-labelledby="save-title">
+    <header>
+      <h1 id="save-title">网页存档</h1>
+      <button type="button" id="dismiss" aria-label="关闭存档">
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <p id="where"></p>
+    <dl>
+      <div><dt>最佳时间</dt><dd id="best">—</dd></div>
+      <div><dt>飞行次数</dt><dd id="flights">—</dd></div>
+      <div><dt>金币</dt><dd id="coins">—</dd></div>
+    </dl>
+    <div id="transfer">
+      <button id="download" class="primary">下载存档</button>
+      <button id="upload">从文件恢复</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <p class="small">换设备时，在新设备上打开这份备份。备份包含机型、升级、成就和纪录，画册照片留在本机。</p>
+    </div>
+    <div id="confirm" hidden>
+      <p id="replace-note"></p>
+      <button id="replace" class="primary">确认恢复</button>
+      <button id="cancel">取消</button>
+    </div>
+    <p id="report" role="status" hidden></p>
+    <footer>Julius 0.19.1 <span aria-hidden="true">·</span> <a target="_blank" rel="noopener" href="credits.txt">制作与许可</a></footer>
+  </dialog>
+  <dialog id="conflict" aria-labelledby="other-title">
+    <h1 id="other-title">进度已在另一页更新</h1>
+    <p>重新加载即可读取最新进度。此页已停止写入，未结算的飞行进度会丢失。</p>
+    <button class="primary" id="refresh">读取最新进度</button>
+  </dialog>
+  <script>// Only the flight ledger is mirrored synchronously. Godot owns the actual
+// user:// profile, its .bak slot and the four images in IndexedDB.
+window.JuliusProgress = (() => {
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const key = 'julius.flight.v1';
+  const limit = 128 * 1024;
+  const panel = byId('saves');
+  const other = byId('conflict');
+  let restore, latest, seen, canMirror, disk, pending, busy = false;
+  let noticeTimer;
+
+  function notice(message) {
+    const node = byId('notice');
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { node.hidden = true; }, 7400);
+  }
+  function report(message) {
+    byId('report').hidden = !message;
+    byId('report').textContent = message;
+  }
+  function conflict() {
+    if (other.open || busy) return;
+    if (panel.open) panel.close();
+    other.showModal();
+  }
+  function canWrite() {
+    if (other.open) return false;
+    if (canMirror) {
+      try {
+        if (localStorage.getItem(key) !== seen) {
+          conflict();
+          return false;
+        }
+      } catch (_) { canMirror = false; }
+    }
+    return true;
+  }
+  window.addEventListener('storage', event => {
+    if (canMirror && (event.key === key || event.key === null)) canWrite();
+  });
+  byId('refresh').onclick = () => location.reload();
+  other.oncancel = event => event.preventDefault();
+
+  function open(persistent, restoreCallback) {
+    disk = persistent;
+    restore = restoreCallback;
+    try {
+      localStorage.setItem(key + '.probe', '1');
+      localStorage.removeItem(key + '.probe');
+      seen = localStorage.getItem(key);
+      canMirror = true;
+    } catch (_) { canMirror = false; }
+    return seen && seen.length <= limit ? seen : '';
+  }
+  function record(raw) {
+    latest = raw;
+    if (canMirror && raw !== seen && canWrite()) {
+      try {
+        localStorage.setItem(key, raw);
+        seen = raw;
+      } catch (_) { canMirror = false; }
+    }
+    if (!canMirror && !disk) notice('浏览器无法保存。离开前请在飞行设置中下载存档。');
+  }
+  function clock(seconds) {
+    const s = Math.max(0, Math.floor(100 * seconds));
+    const pad = n => String(n).padStart(2, '0');
+    return pad(Math.floor(s / 6000)) + ':' + pad(Math.floor(s / 100) % 60) + '.' + pad(s % 100);
+  }
+  function preview(d) {
+    byId('best').textContent = clock(d.wind_best || d.best || 0);
+    byId('coins').textContent = String(d.coins || 0);
+    byId('flights').textContent = String(d.plays || 0);
+  }
+  function show() {
+    if (!canWrite()) return;
+    pending = null;
+    byId('confirm').hidden = true;
+    byId('transfer').hidden = false;
+    byId('download').disabled = !latest;
+    byId('where').textContent = disk || canMirror
+      ? '进度随结算和设置更改自动保存在此浏览器。无痕窗口关闭或清除网站数据后可能丢失。'
+      : '浏览器未开放持久存储。离开前请下载存档。';
+    preview(latest ? JSON.parse(latest) : {});
+    report('');
+    if (!panel.open) panel.showModal();
+  }
+  function ready() {
+    byId('launch').hidden = true;
+    if (location.hash === '#save') {
+      history.replaceState(null, '', location.pathname + location.search);
+      show();
+    } else if (!disk && !canMirror) {
+      notice('当前浏览器无法自动保存。可在飞行设置中下载存档。');
+    }
+  }
+  panel.onclose = () => {
+    pending = null;
+    byId('canvas').focus({preventScroll:true});
+  };
+  panel.oncancel = event => { if (busy) event.preventDefault(); };
+  byId('dismiss').onclick = () => panel.close();
+  byId('cancel').onclick = show;
+  byId('upload').onclick = () => byId('file').click();
+  async function checksum(payload) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  }
+  byId('download').onclick = async () => {
+    if (!latest) return;
+    try {
+      const d = JSON.parse(latest);
+      d.album = [];
+      delete d.web_revision;
+      const payload = JSON.stringify(d);
+      const file = {game: 'Julius', version: 1, payload, sha256: await checksum(payload)};
+      const url = URL.createObjectURL(new Blob([JSON.stringify(file)], {type: 'application/json'}));
+      const a = document.createElement('a');
+      a.download = 'Julius-' + new Date().toISOString().slice(0,10) + '.json';
+      a.href = url;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      report('');
+    } catch (_) { report('暂时无法生成备份。请用浏览器直接打开游戏重试。'); }
+  };
+
+  // The digest detects damaged transfers. It is not an anti-cheat signature.
+  // Never read paths or execute code supplied by a save.
+  function validShape(d) {
+    const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
+    const map = obj => obj && typeof obj === 'object' && !Array.isArray(obj);
+    return map(d) && d.flight_format === 2 && d.honor_rev === 1 && d.flight_rework === 1 &&
+      ['pilot','unlocked','plays','coins','kills','flight_pins','medals','catalog_version'].every(k => nonnegative(d[k])) &&
+      d.pilot < 8 && d.unlocked <= 255 && (d.unlocked & (1 << d.pilot)) !== 0 &&
+      ['seconds','best','wind_best'].every(k => Number.isFinite(d[k]) && d[k] >= 0) &&
+      ['achievements','stamps','visited','beaten','duos','last_visit','practice_marks','wind_hints'].every(k => map(d[k])) &&
+      ['best_by','wind_by','mastery','flight_marks'].every(k => Array.isArray(d[k]) && d[k].length === 8 && d[k].every(Number.isFinite)) &&
+      Array.isArray(d.tuning) && d.tuning.length === 32 && d.tuning.every(n => nonnegative(n) && n <= 5) &&
+      Array.isArray(d.recent) && d.recent.length <= 5 && d.recent.every(Number.isFinite);
+  }
+  byId('file').onchange = async event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file || !panel.open || !canWrite()) return;
+    pending = null;
+    report('');
+    try {
+      if (file.size > limit) throw Error();
+      const envelope = JSON.parse(await file.text());
+      if (envelope.game !== 'Julius' || envelope.version !== 1 || typeof envelope.payload !== 'string' ||
+          await checksum(envelope.payload) !== envelope.sha256) throw Error();
+      const data = JSON.parse(envelope.payload);
+      if (!validShape(data)) throw Error();
+      if (!canMirror) {
+        report('请先允许此网站保存数据，再恢复备份。');
+        return;
+      }
+      if (!panel.open) return;
+      preview(data);
+      pending = envelope.payload;
+      byId('transfer').hidden = true;
+      byId('confirm').hidden = false;
+      byId('where').textContent = '将恢复下方进度';
+      byId('replace-note').textContent = latest
+        ? '恢复会替换此浏览器的当前进度和画册列表。确认后游戏会重新加载。'
+        : '确认后游戏会重新加载，并使用这份存档。';
+      byId('cancel').focus();
+    } catch (_) { report('文件损坏或不是兼容的 Julius 存档。当前进度已保留。'); }
+  };
+  function busyState(value) {
+    busy = value;
+    for (const id of ['replace','cancel','dismiss']) byId(id).disabled = busy;
+  }
+  byId('replace').onclick = () => {
+    if (pending && !busy && canWrite()) {
+      busyState(true);
+      restore(pending);
+    }
+  };
+  function restored(ok) {
+    if (ok && seen === latest) {
+      location.reload();
+      return;
+    }
+    busyState(false);
+    show();
+    report(ok ? '存储空间不足。请保留备份文件，清理空间后重试。' : '未能恢复，原进度已保留。');
+  }
+  return Object.freeze({open, record, canWrite, ready, show, restored});
+})();
+</script>
+
+  <script>
+    const engineSource = "julius-59a8f02ea09a5f92.js";
+    const config = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"julius","experimentalVK":false,"fileSizes":{"julius.pck":14385620,"julius.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+    const assets = {"julius.wasm":{"url":"wasm-45a93fe6ef1bd879.bin","bytes":9564619},"julius.pck":{"url":"pck-d2be3c9cddf7fb5f.bin","bytes":12672259}};
+    // The script containing Godot is wrapped with a scoped fetch function at
+// packaging time. The page's fetch, audio worklets and other URLs are untouched.
+(() => {
+  'use strict';
+  const canvas = document.getElementById('canvas');
+  const bar = document.getElementById('bar');
+  const label = document.getElementById('message');
+  const retry = document.getElementById('retry');
+  const splash = document.getElementById('launch');
+  let lastProgress = performance.now();
+  let failure = false;
+  retry.onclick = () => location.reload();
+
+  // Godot's adaptive policy fills the whole desktop. Keep the flight sheet
+  // centered and retain the original logical control geometry on a phone.
+  function fit() {
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(devicePixelRatio || 1, 2, 2048 / Math.max(rect.width, rect.height));
+    const w = Math.round(rect.width * scale), h = Math.round(rect.height * scale);
+    if (w && h && (canvas.width !== w || canvas.height !== h)) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  fit();
+  new ResizeObserver(fit).observe(canvas);
+  window.addEventListener('resize', fit);
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('webglcontextlost', () => {
+    fail('图形连接中断，请重新加载。已保存的进度会保留。');
+  });
+  function fail(message) {
+    failure = true;
+    splash.hidden = false;
+    bar.hidden = true;
+    label.textContent = message;
+    retry.hidden = false;
+  }
+  const timer = setInterval(() => {
+    if (splash.hidden || failure) clearInterval(timer);
+    else if (performance.now() - lastProgress > 20000) {
+      label.textContent = '连接较慢，可以继续等待或重新加载';
+      retry.hidden = false;
+    }
+  }, 1000);
+
+  const loaded = new Map();
+  const total = Object.values(assets).reduce((sum, asset) => sum + asset.bytes, 0);
+  const progress = (name, count) => {
+    if (failure) return;
+    loaded.set(name, count);
+    const bytes = [...loaded.values()].reduce((a, b) => a + b, 0);
+    lastProgress = performance.now();
+    const percent = Math.min(100, Math.floor(100 * bytes / total));
+    bar.value = percent;
+    label.textContent = percent === 100 ? '准备起飞' : '加载中  ' + percent + '%';
+    retry.hidden = true;
+  };
+
+  // GitHub Pages does not let a project set Content-Encoding itself.
+  // Keep content-addressed gzip bytes so the engine stays cached on updates.
+  window.JuliusFetch = async (name, options) => {
+    if (!Object.hasOwn(assets, name)) return fetch(name, options);
+    const asset = assets[name];
+    const response = await fetch(asset.url, options);
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    let count = 0;
+    const track = new TransformStream({
+      transform(chunk, controller) {
+        count += chunk.byteLength;
+        progress(name, count);
+        controller.enqueue(chunk);
+      },
+      flush() {
+        if (count !== asset.bytes) throw Error('Incomplete download');
+      }
+    });
+    const bytes = response.body.pipeThrough(track).pipeThrough(new DecompressionStream('gzip'));
+    return new Response(bytes, {headers:{'Content-Type':name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'}});
+  };
+  function interrupted() { fail('游戏资源加载失败，请检查网络后重试。'); }
+  function start() {
+    if (!window.Engine) return interrupted();
+    const unavailable = Engine.getMissingFeatures({threads:false});
+    if (unavailable.length || !('DecompressionStream' in window)) {
+      fail('需要支持 WebGL 2 和 WebAssembly 的浏览器。请使用新版 Safari、Chrome 或 Edge 打开。');
+      return;
+    }
+    window.addEventListener('unhandledrejection', () => {
+      if (!splash.hidden) interrupted();
+    });
+    const engine = new Engine(config);
+    engine.startGame({canvas, onExit: () => fail('游戏已退出。')}).catch(interrupted);
+  }
+  const script = document.createElement('script');
+  script.onload = start;
+  script.onerror = interrupted;
+  script.src = engineSource;
+  document.head.appendChild(script);
+})();
+
+  </script>
+</body>
+</html>
+
